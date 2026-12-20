@@ -1,0 +1,171 @@
+import Foundation
+
+public struct ScoresheetRow: Equatable, Sendable {
+    public var timestamp: Date
+    public var setIndex: Int
+    public var eventType: String
+    public var team: String
+    public var homeScore: Int
+    public var awayScore: Int
+    public var detail: String
+}
+
+public enum ScoresheetExporter {
+    public static func rows(config: MatchConfig, events: [MatchEvent]) -> [ScoresheetRow] {
+        let session = MatchSession(config: config, events: events)
+        var output: [ScoresheetRow] = []
+        var prefix: [MatchEvent] = []
+
+        for event in session.events {
+            prefix.append(event)
+            let replay = MatchSession(config: config, events: prefix)
+            let set = replay.state.currentSet
+            let setIndex = set?.index ?? max(replay.state.nextSetIndex - 1, 0)
+            let homeScore = set?.scoreHome ?? 0
+            let awayScore = set?.scoreAway ?? 0
+
+            switch event.payload {
+            case .matchConfigured:
+                output.append(row(event, setIndex, "matchConfigured", "", homeScore, awayScore, "\(config.home.name) vs \(config.away.name)"))
+            case let .setStarted(index, _, _, firstServer, homeCourtSide):
+                output.append(row(event, index, "setStarted", firstServer.rawValue, 0, 0, "First server \(teamName(config, firstServer)); home court \(homeCourtSide.rawValue)"))
+            case let .rallyWon(team, serverPlayerId, wasSideOut):
+                let server = serverPlayerId.flatMap { config.player(id: $0)?.shortLabel } ?? "—"
+                output.append(row(event, setIndex, "rallyWon", team.rawValue, homeScore, awayScore, "Point \(teamName(config, team)); server \(server); sideout \(wasSideOut)"))
+            case let .scoreOverride(home, away, reason):
+                output.append(row(event, setIndex, "scoreOverride", "", home, away, reason))
+            case let .substitution(team, playerOut, playerIn, slotIndex):
+                output.append(row(event, setIndex, "substitution", team.rawValue, homeScore, awayScore, "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"))
+            case let .liberoReplace(team, playerOut, playerIn, slotIndex):
+                output.append(row(event, setIndex, "liberoReplace", team.rawValue, homeScore, awayScore, "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"))
+            case let .timeout(team, requestingScore, opponentScore):
+                output.append(row(event, setIndex, "timeout", team.rawValue, homeScore, awayScore, "\(requestingScore):\(opponentScore)"))
+            case let .sanction(team, card, target, awarded):
+                let targetLabel: String
+                switch target {
+                case .bench: targetLabel = "bench"
+                case .player(let id): targetLabel = label(config, id)
+                }
+                let award = awarded.map { " point to \(teamName(config, $0))" } ?? ""
+                output.append(row(event, setIndex, "sanction", team.rawValue, homeScore, awayScore, "\(card.rawValue) \(targetLabel)\(award)"))
+            case let .sideChangeAcknowledged(reason):
+                output.append(row(event, setIndex, "sideChange", "", homeScore, awayScore, reason.rawValue))
+            case let .setCompleted(winner, home, away):
+                output.append(row(event, setIndex, "setCompleted", winner.rawValue, home, away, "Set \(setIndex) to \(teamName(config, winner))"))
+            case let .matchCompleted(winner):
+                output.append(row(event, setIndex, "matchCompleted", winner.rawValue, homeScore, awayScore, "Winner \(teamName(config, winner))"))
+            }
+        }
+        return output
+    }
+
+    public static func csv(config: MatchConfig, events: [MatchEvent]) -> String {
+        let formatter = ISO8601DateFormatter()
+        var lines = ["timestamp,set,event,team,homeScore,awayScore,detail"]
+        for row in rows(config: config, events: events) {
+            let detail = row.detail.replacingOccurrences(of: "\"", with: "\"\"")
+            lines.append("\(formatter.string(from: row.timestamp)),\(row.setIndex),\(row.eventType),\(row.team),\(row.homeScore),\(row.awayScore),\"\(detail)\"")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    public static func plainTextScoresheet(config: MatchConfig, events: [MatchEvent]) -> String {
+        let session = MatchSession(config: config, events: events)
+        var lines: [String] = []
+        lines.append("SHANKIO MATCH SCORESHEET")
+        lines.append("\(config.home.name) vs \(config.away.name)")
+        lines.append(config.preset.name)
+        lines.append("Sets: \(session.state.setsWonHome)–\(session.state.setsWonAway)")
+        lines.append("")
+        for set in session.state.sets {
+            let winner = set.winner.map { teamName(config, $0) } ?? "in progress"
+            lines.append("Set \(set.index): \(set.scoreHome)–\(set.scoreAway) (\(winner))")
+            if set.scoreWasOverridden {
+                lines.append("  Score override recorded")
+            }
+            for timeout in set.timeouts {
+                lines.append("  Timeout \(teamName(config, timeout.team)) @ \(timeout.scoresheetLabel)")
+            }
+        }
+        if !session.state.sanctions.isEmpty {
+            lines.append("")
+            lines.append("Sanctions")
+            for sanction in session.state.sanctions {
+                lines.append("  Set \(sanction.setIndex) \(sanction.card.rawValue) \(teamName(config, sanction.team))")
+            }
+        }
+        lines.append("")
+        lines.append("Event log")
+        for row in rows(config: config, events: events) {
+            lines.append("S\(row.setIndex) \(row.eventType) \(row.homeScore)-\(row.awayScore) \(row.detail)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func row(
+        _ event: MatchEvent,
+        _ setIndex: Int,
+        _ type: String,
+        _ team: String,
+        _ home: Int,
+        _ away: Int,
+        _ detail: String
+    ) -> ScoresheetRow {
+        ScoresheetRow(
+            timestamp: event.timestamp,
+            setIndex: setIndex,
+            eventType: type,
+            team: team,
+            homeScore: home,
+            awayScore: away,
+            detail: detail
+        )
+    }
+
+    private static func teamName(_ config: MatchConfig, _ side: TeamSide) -> String {
+        config.team(side).name
+    }
+
+    private static func label(_ config: MatchConfig, _ id: UUID) -> String {
+        config.player(id: id)?.shortLabel ?? id.uuidString
+    }
+}
+
+public enum MatchFactory {
+    public static func placeholderTeam(name: String, colorHex: String, startingJersey: Int) -> Team {
+        var players: [Player] = (0..<6).map { offset in
+            Player(jerseyNumber: startingJersey + offset, displayName: "Player \(startingJersey + offset)")
+        }
+        players.append(Player(jerseyNumber: startingJersey + 10, displayName: "Libero 1", isLibero: true))
+        players.append(Player(jerseyNumber: startingJersey + 11, displayName: "Libero 2", isLibero: true))
+        players.append(Player(jerseyNumber: startingJersey + 6, displayName: "Sub \(startingJersey + 6)"))
+        players.append(Player(jerseyNumber: startingJersey + 7, displayName: "Sub \(startingJersey + 7)"))
+        return Team(name: name, colorHex: colorHex, players: players)
+    }
+
+    public static func startingLineup(for team: Team) -> RotationLineup {
+        let regulars = Array(team.regularPlayers.prefix(6))
+        precondition(regulars.count == 6)
+        return RotationLineup(slots: regulars.map(\.id))
+    }
+
+    public static func sampleIndoorMatch() -> MatchConfig {
+        MatchConfig(
+            home: placeholderTeam(name: "Home", colorHex: "3B82F6", startingJersey: 1),
+            away: placeholderTeam(name: "Away", colorHex: "EF4444", startingJersey: 1),
+            preset: .fivbIndoorBO5_6Subs
+        )
+    }
+}
+
+/// Optional courtside mirroring. Live Activity ships behind this protocol.
+public protocol ScoreboardMirroring: Sendable {
+    func publish(homeName: String, awayName: String, homeScore: Int, awayScore: Int, serving: TeamSide)
+    func end()
+}
+
+public struct NoOpScoreboardMirror: ScoreboardMirroring {
+    public init() {}
+    public func publish(homeName: String, awayName: String, homeScore: Int, awayScore: Int, serving: TeamSide) {}
+    public func end() {}
+}

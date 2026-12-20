@@ -1,0 +1,71 @@
+import SwiftUI
+import ShankioCore
+
+struct CourtDiagramView: View {
+    let team: Team
+    let lineup: RotationLineup
+    let serving: Bool
+    let liberoId: UUID?
+    var compact: Bool = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(team.name)
+                .font(compact ? .headline : .title3.weight(.semibold))
+            if serving {
+                Text("SERVING")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(ShankioTheme.amber, in: Capsule())
+                    .foregroundStyle(.black)
+            }
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    zoneCell(4)
+                    zoneCell(3)
+                    zoneCell(2)
+                }
+                HStack(spacing: 6) {
+                    zoneCell(5)
+                    zoneCell(6)
+                    zoneCell(1)
+                }
+            }
+            .padding(8)
+            .background(ShankioTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(serving ? ShankioTheme.amber : Color.white.opacity(0.08), lineWidth: serving ? 2 : 1)
+            )
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(team.name) rotation")
+    }
+
+    private func zoneCell(_ zone: Int) -> some View {
+        let playerId = lineup.player(inZone: zone)
+        let player = team.player(id: playerId)
+        let isServer = serving && zone == 1
+        let isLibero = playerId == liberoId || player?.isLibero == true
+        return VStack(spacing: 2) {
+            Text("Z\(zone)")
+                .font(.caption2)
+                .foregroundStyle(ShankioTheme.textSecondary)
+            Text(player.map { "\($0.jerseyNumber)" } ?? "–")
+                .font(compact ? .title3.bold() : .title.bold())
+            if isLibero {
+                Text("L")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(ShankioTheme.amber)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: compact ? 56 : 72)
+        .background(isServer ? ShankioTheme.amber.opacity(0.25) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isServer ? ShankioTheme.amber : Color.clear, lineWidth: 2)
+        )
+        .accessibilityLabel("Zone \(zone), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")")
+    }
+}
