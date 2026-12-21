@@ -28,6 +28,10 @@ swift test \
   -Xlinker -rpath -Xlinker /Library/Developer/CommandLineTools/Library/Developer/Frameworks
 ```
 
+## PDF export
+
+Exports use the official **FIVB A3 scoresheet** template bundled at `ShankioApp/Resources/FIVB-Volleyball-Scoresheet-A3-template.pdf` (from [BUCS / FIVB](https://www.bucs.org.uk/static/8be53d2e-be80-418c-b854c5a488621222/FIVB-Volleyball-Scoresheet-A3.pdf)). Shankio draws match data on top of the blank form (home = Team A, away = Team B). If the template is missing from the app bundle, export falls back to a plain text PDF.
+
 ## TestFlight
 
 1. Open `Shankio.xcodeproj` in Xcode and set your Development Team.

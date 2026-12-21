@@ -11,19 +11,23 @@ struct ScorekeeperMatchView: View {
         Group {
             if let session = controller.session {
                 switch session.state.phase {
-                case .awaitingLineup, .setBreak:
-                    if session.state.phase == .setBreak, let prompt = session.state.pendingSideChange {
+                case .awaitingLineup:
+                    LineupEntryView(
+                        config: session.config,
+                        suggestedFirstServer: session.state.suggestedFirstServer
+                    ) { home, away, server in
+                        controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
+                    }
+                case .setBreak:
+                    if let prompt = session.state.pendingSideChange {
                         VStack(spacing: 20) {
+                            Text("Set complete")
+                                .font(.title2.bold())
                             SideChangeBanner(prompt: prompt) {
                                 controller.acknowledgeSideChange()
                             }
-                            LineupEntryView(
-                                config: session.config,
-                                suggestedFirstServer: session.state.suggestedFirstServer
-                            ) { home, away, server in
-                                controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
-                            }
                         }
+                        .padding()
                     } else {
                         LineupEntryView(
                             config: session.config,
@@ -49,7 +53,7 @@ struct ScorekeeperMatchView: View {
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .sheet(item: $sheet) { item in }
+        .sheet(item: $sheet) { item in
             switch item {
             case .sub: SubstitutionSheet(controller: controller)
             case .libero: LiberoSheet(controller: controller)

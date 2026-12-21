@@ -208,13 +208,6 @@ public enum RulesEngine {
         if let confirmedServer, confirmedServer != expected {
             warnings.append(.wrongServer(expected: expected, attempted: confirmedServer))
         }
-        if let set = state.currentSet {
-            let serverPlayer = state.config.player(id: expected)
-            if serverPlayer?.isLibero == true && !state.config.preset.liberoServingAllowed {
-                warnings.append(.wrongServer(expected: expected, attempted: expected))
-            }
-            _ = set
-        }
         return warnings
     }
 }

@@ -1,6 +1,13 @@
 import SwiftUI
 import ShankioCore
 
+private enum LineupTeamTab: String, CaseIterable, Identifiable {
+    case home
+    case away
+
+    var id: String { rawValue }
+}
+
 struct LineupEntryView: View {
     let config: MatchConfig
     let suggestedFirstServer: TeamSide
@@ -8,25 +15,44 @@ struct LineupEntryView: View {
 
     @State private var homeSlots: [UUID?] = Array(repeating: nil, count: 6)
     @State private var awaySlots: [UUID?] = Array(repeating: nil, count: 6)
+    @State private var selectedTab: LineupTeamTab = .home
     @State private var firstServer: TeamSide = .home
     @State private var error: String?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Starting lineup")
-                    .font(.largeTitle.bold())
-                Text("Assign zones 1–6. Zone 1 is the first server for the serving team. Liberos stay off the starting six.")
-                    .foregroundStyle(ShankioTheme.textSecondary)
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Starting lineup")
+                        .font(.largeTitle.bold())
+                    Text("Tap a zone on the court to assign a player. Each player can only occupy one zone. Zone 1 is the service position.")
+                        .foregroundStyle(ShankioTheme.textSecondary)
+                }
 
-                Picker("First server", selection: $firstServer) {
-                    Text(config.home.name).tag(TeamSide.home)
-                    Text(config.away.name).tag(TeamSide.away)
+                Picker("Team", selection: $selectedTab) {
+                    Text(config.home.name).tag(LineupTeamTab.home)
+                    Text(config.away.name).tag(LineupTeamTab.away)
                 }
                 .pickerStyle(.segmented)
 
-                lineupEditor(title: config.home.name, team: config.home, slots: $homeSlots)
-                lineupEditor(title: config.away.name, team: config.away, slots: $awaySlots)
+                Group {
+                    switch selectedTab {
+                    case .home:
+                        EditableCourtLineupView(
+                            team: config.home,
+                            slots: $homeSlots,
+                            servesFirst: firstServer == .home
+                        )
+                        servesFirstControl(for: .home, name: config.home.name)
+                    case .away:
+                        EditableCourtLineupView(
+                            team: config.away,
+                            slots: $awaySlots,
+                            servesFirst: firstServer == .away
+                        )
+                        servesFirstControl(for: .away, name: config.away.name)
+                    }
+                }
 
                 if let error {
                     Text(error).foregroundStyle(ShankioTheme.danger)
@@ -44,23 +70,25 @@ struct LineupEntryView: View {
             firstServer = suggestedFirstServer
             homeSlots = defaultSlots(config.home)
             awaySlots = defaultSlots(config.away)
+            selectedTab = suggestedFirstServer == .away ? .away : .home
         }
     }
 
-    private func lineupEditor(title: String, team: Team, slots: Binding<[UUID?]>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.title3.weight(.semibold))
-            ForEach(0..<6, id: \.self) { index in
-                Picker("Zone \(index + 1)", selection: slots[index]) {
-                    Text("Select").tag(Optional<UUID>.none)
-                    ForEach(team.regularPlayers) { player in
-                        Text(player.shortLabel).tag(Optional(player.id))
-                    }
-                }
+    private func servesFirstControl(for side: TeamSide, name: String) -> some View {
+        Button {
+            firstServer = side
+        } label: {
+            HStack {
+                Image(systemName: firstServer == side ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(firstServer == side ? ShankioTheme.amber : ShankioTheme.textSecondary)
+                Text("\(name) serves first this set")
+                    .foregroundStyle(.white)
+                Spacer()
             }
+            .padding()
+            .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 12))
         }
-        .padding()
-        .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.plain)
     }
 
     private func defaultSlots(_ team: Team) -> [UUID?] {
@@ -73,6 +101,7 @@ struct LineupEntryView: View {
             error = "Fill all six zones for both teams with unique players."
             return
         }
+        error = nil
         onStart(home, away, firstServer)
     }
 

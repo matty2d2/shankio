@@ -48,6 +48,7 @@ final class MatchController {
     func startNewMatch(config: MatchConfig) {
         let session = MatchSession(config: config)
         self.session = session
+        refreshObservation()
         persist()
         publishMirror()
     }
@@ -58,6 +59,7 @@ final class MatchController {
             let events = try saved.decodedEvents()
             session = MatchSession(config: config, events: events)
             savedMatch = saved
+            refreshObservation()
             publishMirror()
         } catch {
             banner = "Could not open saved match."
@@ -177,8 +179,17 @@ final class MatchController {
         return ScoresheetExporter.plainTextScoresheet(config: session.config, events: session.events)
     }
 
+    private func refreshObservation() {
+        guard let current = session else { return }
+        session = current
+    }
+
     private func handle(_ result: ApplyResult?) {
         lastResult = result
+        refreshObservation()
+        if result?.applied == true {
+            pendingServerConfirmation = nil
+        }
         if let error = result?.errors.first {
             banner = errorText(error)
         } else if let warning = result?.warnings.first {

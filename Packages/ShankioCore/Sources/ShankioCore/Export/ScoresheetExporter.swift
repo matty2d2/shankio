@@ -61,12 +61,104 @@ public enum ScoresheetExporter {
 
     public static func csv(config: MatchConfig, events: [MatchEvent]) -> String {
         let formatter = ISO8601DateFormatter()
-        var lines = ["timestamp,set,event,team,homeScore,awayScore,detail"]
-        for row in rows(config: config, events: events) {
-            let detail = row.detail.replacingOccurrences(of: "\"", with: "\"\"")
-            lines.append("\(formatter.string(from: row.timestamp)),\(row.setIndex),\(row.eventType),\(row.team),\(row.homeScore),\(row.awayScore),\"\(detail)\"")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let configJSON = (try? String(data: encoder.encode(config), encoding: .utf8)) ?? "{}"
+        var lines = ["timestamp,set,event,team,homeScore,awayScore,detail,payloadJSON,configJSON"]
+        let session = MatchSession(config: config, events: events)
+        var prefix: [MatchEvent] = []
+        for event in session.events {
+            prefix.append(event)
+            let replay = MatchSession(config: config, events: prefix)
+            let set = replay.state.currentSet
+            let setIndex = set?.index ?? max(replay.state.nextSetIndex - 1, 0)
+            let homeScore = set?.scoreHome ?? 0
+            let awayScore = set?.scoreAway ?? 0
+            let payloadJSON = (try? String(data: encoder.encode(event.payload), encoding: .utf8)) ?? "{}"
+            let detail = detailText(for: event, config: config)
+            let team = teamField(for: event)
+            let type = eventType(for: event)
+            let configField = event.payload == .matchConfigured ? configJSON : ""
+            lines.append([
+                formatter.string(from: event.timestamp),
+                "\(setIndex)",
+                type,
+                team,
+                "\(homeScore)",
+                "\(awayScore)",
+                csvEscape(detail),
+                csvEscape(payloadJSON),
+                csvEscape(configField)
+            ].joined(separator: ","))
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func csvEscape(_ value: String) -> String {
+        "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
+    }
+
+    private static func eventType(for event: MatchEvent) -> String {
+        switch event.payload {
+        case .matchConfigured: return "matchConfigured"
+        case .setStarted: return "setStarted"
+        case .rallyWon: return "rallyWon"
+        case .scoreOverride: return "scoreOverride"
+        case .substitution: return "substitution"
+        case .liberoReplace: return "liberoReplace"
+        case .timeout: return "timeout"
+        case .sanction: return "sanction"
+        case .sideChangeAcknowledged: return "sideChange"
+        case .setCompleted: return "setCompleted"
+        case .matchCompleted: return "matchCompleted"
+        }
+    }
+
+    private static func teamField(for event: MatchEvent) -> String {
+        switch event.payload {
+        case .rallyWon(let team, _, _), .substitution(let team, _, _, _), .liberoReplace(let team, _, _, _),
+             .timeout(let team, _, _), .sanction(let team, _, _, _), .setCompleted(let team, _, _),
+             .matchCompleted(let team):
+            return team.rawValue
+        case .setStarted(_, _, _, let firstServer, _):
+            return firstServer.rawValue
+        default:
+            return ""
+        }
+    }
+
+    private static func detailText(for event: MatchEvent, config: MatchConfig) -> String {
+        switch event.payload {
+        case .matchConfigured:
+            return "\(config.home.name) vs \(config.away.name)"
+        case let .setStarted(index, _, _, firstServer, homeCourtSide):
+            return "Set \(index) first server \(teamName(config, firstServer)); home court \(homeCourtSide.rawValue)"
+        case let .rallyWon(team, serverPlayerId, wasSideOut):
+            let server = serverPlayerId.flatMap { config.player(id: $0)?.shortLabel } ?? "—"
+            return "Point \(teamName(config, team)); server \(server); sideout \(wasSideOut)"
+        case let .scoreOverride(home, away, reason):
+            return "Override \(home)-\(away) \(reason)"
+        case let .substitution(team, playerOut, playerIn, slotIndex):
+            return "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1) \(team.rawValue)"
+        case let .liberoReplace(_, playerOut, playerIn, slotIndex):
+            return "Libero \(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"
+        case let .timeout(_, requestingScore, opponentScore):
+            return "\(requestingScore):\(opponentScore)"
+        case let .sanction(_, card, target, awarded):
+            let targetLabel: String
+            switch target {
+            case .bench: targetLabel = "bench"
+            case .player(let id): targetLabel = label(config, id)
+            }
+            let award = awarded.map { " point to \(teamName(config, $0))" } ?? ""
+            return "\(card.rawValue) \(targetLabel)\(award)"
+        case let .sideChangeAcknowledged(reason):
+            return reason.rawValue
+        case let .setCompleted(winner, home, away):
+            return "Set to \(teamName(config, winner)) \(home)-\(away)"
+        case let .matchCompleted(winner):
+            return "Winner \(teamName(config, winner))"
+        }
     }
 
     public static func plainTextScoresheet(config: MatchConfig, events: [MatchEvent]) -> String {
