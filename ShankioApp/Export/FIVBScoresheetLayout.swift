@@ -252,6 +252,16 @@ enum FIVBScoresheetLayout {
         return CGPoint(x: columns[col], y: origin.y + CGFloat(row) * 7.539)
     }
 
+    static func pointsColumnIndex(set: Int, point: Int, leftSide: Bool, afterChange: Bool) -> Int {
+        if set == 5 {
+            if afterChange || !leftSide {
+                return max(0, (point - 1) / 10)
+            }
+            return 0
+        }
+        return max(0, (point - 1) / 12)
+    }
+
     static func timeoutPoint(set: Int, leftSide: Bool, index: Int) -> CGPoint {
         let x: CGFloat
         let y0: CGFloat

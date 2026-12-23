@@ -159,11 +159,8 @@ enum FIVBScoresheetRenderer {
                 if let p = FIVBScoresheetLayout.pointCenter(set: set, leftSide: leftSide, point: point, afterChange: afterChange) {
                     circle(at: p, radius: 4)
                 }
-            case let .cancelPoint(set, team, point, afterChange):
-                let leftSide = side(set: set, team: team, leftTeamBySet: leftTeamBySet, afterChange: afterChange)
-                if let p = FIVBScoresheetLayout.pointCenter(set: set, leftSide: leftSide, point: point, afterChange: afterChange) {
-                    cancel(at: p)
-                }
+            case .cancelPoint:
+                break
             case let .tickService(set, team, column, round, afterChange):
                 let leftSide = side(set: set, team: team, leftTeamBySet: leftTeamBySet, afterChange: afterChange)
                 if let p = FIVBScoresheetLayout.servicePoint(set: set, leftSide: leftSide, column: column, round: round, afterChange: afterChange) {
@@ -191,6 +188,34 @@ enum FIVBScoresheetRenderer {
             case let .pointsAtChange(points):
                 drawText("\(points)", at: FIVBScoresheetLayout.pointsAtChange, font: font, align: .center)
             }
+        }
+
+        drawCancelledPointColumns(sheet, leftTeamBySet: leftTeamBySet)
+    }
+
+    /// Instruction 3.4.f: unused POINTS numbers are cancelled with one cross per column.
+    private static func drawCancelledPointColumns(_ sheet: FIVBScoresheetMarks, leftTeamBySet: [Int: TeamSide]) {
+        struct ColumnKey: Hashable {
+            var set: Int
+            var team: TeamSide
+            var afterChange: Bool
+            var column: Int
+        }
+
+        var columns: [ColumnKey: [Int]] = [:]
+        for mark in sheet.marks {
+            guard case let .cancelPoint(set, team, point, afterChange) = mark else { continue }
+            let leftSide = side(set: set, team: team, leftTeamBySet: leftTeamBySet, afterChange: afterChange)
+            let column = FIVBScoresheetLayout.pointsColumnIndex(set: set, point: point, leftSide: leftSide, afterChange: afterChange)
+            columns[ColumnKey(set: set, team: team, afterChange: afterChange, column: column), default: []].append(point)
+        }
+
+        for (key, points) in columns {
+            let leftSide = side(set: key.set, team: key.team, leftTeamBySet: leftTeamBySet, afterChange: key.afterChange)
+            let centers = points.sorted().compactMap {
+                FIVBScoresheetLayout.pointCenter(set: key.set, leftSide: leftSide, point: $0, afterChange: key.afterChange)
+            }
+            cancelColumn(centers)
         }
     }
 
@@ -445,14 +470,29 @@ enum FIVBScoresheetRenderer {
         path.stroke()
     }
 
-    private static func cancel(at point: CGPoint) {
+    private static func cancelColumn(_ centers: [CGPoint]) {
+        guard let first = centers.first, let last = centers.last else { return }
+        let halfWidth: CGFloat = 4.0
+        let padY: CGFloat = 3.4
+        let rect = CGRect(
+            x: first.x - halfWidth,
+            y: min(first.y, last.y) - padY,
+            width: halfWidth * 2,
+            height: abs(last.y - first.y) + padY * 2
+        )
+        let box = rect.insetBy(dx: 0.4, dy: 0.4)
         let path = UIBezierPath()
-        path.move(to: CGPoint(x: point.x - 3.0, y: point.y - 3.0))
-        path.addLine(to: CGPoint(x: point.x + 3.0, y: point.y + 3.0))
-        path.move(to: CGPoint(x: point.x - 3.0, y: point.y + 3.0))
-        path.addLine(to: CGPoint(x: point.x + 3.0, y: point.y - 3.0))
+        path.move(to: CGPoint(x: box.minX, y: box.minY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+        path.move(to: CGPoint(x: box.minX, y: box.maxY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.minY))
+        path.move(to: CGPoint(x: box.minX, y: box.minY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.minY))
+        path.move(to: CGPoint(x: box.minX, y: box.maxY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
         UIColor.black.setStroke()
-        path.lineWidth = 0.7
+        path.lineWidth = 1.15
+        path.lineCapStyle = .round
         path.stroke()
     }
 
