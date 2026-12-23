@@ -95,22 +95,22 @@ enum FIVBScoresheetRenderer {
             }
         }
 
-        for (row, player) in sheet.rosterA.enumerated() {
-            let p = FIVBScoresheetLayout.rosterPoint(teamA: true, row: row)
-            drawText("\(player.jersey)", at: p, font: small, align: .left)
-            drawText(player.name, at: CGPoint(x: p.x + 22, y: p.y), font: small, align: .left)
+        if let codeA = sheet.texts.first(where: { $0.anchor == .teamAName })?.value {
+            drawTeamCode(codeA, at: FIVBScoresheetLayout.rosterTeamCodePoints(teamA: true), font: small)
         }
-        for (row, player) in sheet.rosterB.enumerated() {
-            let p = FIVBScoresheetLayout.rosterPoint(teamA: false, row: row)
-            drawText("\(player.jersey)", at: p, font: small, align: .left)
-            drawText(player.name, at: CGPoint(x: p.x + 22, y: p.y), font: small, align: .left)
+        if let codeB = sheet.texts.first(where: { $0.anchor == .teamBName })?.value {
+            drawTeamCode(codeB, at: FIVBScoresheetLayout.rosterTeamCodePoints(teamA: false), font: small)
         }
-        for (row, jersey) in sheet.liberosA.enumerated() {
-            drawText("\(jersey)", at: FIVBScoresheetLayout.liberoPoint(teamA: true, row: row), font: small, align: .left)
-        }
-        for (row, jersey) in sheet.liberosB.enumerated() {
-            drawText("\(jersey)", at: FIVBScoresheetLayout.liberoPoint(teamA: false, row: row), font: small, align: .left)
-        }
+        let designationFont = UIFont.systemFont(ofSize: 9, weight: .semibold)
+        drawText("A", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: true), font: designationFont, align: .center)
+        drawText("B", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: false), font: designationFont, align: .center)
+
+        drawRoster(sheet.rosterA, teamA: true, captain: sheet.captainA, font: small)
+        drawRoster(sheet.rosterB, teamA: false, captain: sheet.captainB, font: small)
+        drawLiberos(sheet.liberosA, teamA: true, captain: sheet.captainA, font: small)
+        drawLiberos(sheet.liberosB, teamA: false, captain: sheet.captainB, font: small)
+        drawOfficials(sheet, font: small)
+        drawApprovalOfficials(sheet.officials, font: small)
 
         for line in sheet.results {
             drawResult(line, total: false)
@@ -170,8 +170,8 @@ enum FIVBScoresheetRenderer {
                 }
             case let .cancelService(set, team, column, round, afterChange):
                 let leftSide = side(set: set, team: team, leftTeamBySet: leftTeamBySet, afterChange: afterChange)
-                if let p = FIVBScoresheetLayout.servicePoint(set: set, leftSide: leftSide, column: column, round: round, afterChange: afterChange) {
-                    drawText("X", at: p, font: small, align: .center)
+                if let rect = FIVBScoresheetLayout.serviceBoxRect(set: set, leftSide: leftSide, column: column, round: round, afterChange: afterChange) {
+                    crossWholeBox(rect)
                 }
             case let .serviceScore(set, team, column, round, score, circled, afterChange):
                 let leftSide = side(set: set, team: team, leftTeamBySet: leftTeamBySet, afterChange: afterChange)
@@ -184,7 +184,7 @@ enum FIVBScoresheetRenderer {
                 drawScorePair(score, boxes: FIVBScoresheetLayout.timeoutPartPoints(set: set, leftSide: leftSide, index: index), font: small)
             case let .sanction(row, mark, column, team, set, score):
                 drawText(mark, at: FIVBScoresheetLayout.sanctionPoint(row: row, column: column), font: small, align: .center)
-                drawText(team == .home ? "A" : "B", at: FIVBScoresheetLayout.sanctionTeamPoint(row: row), font: small, align: .center)
+                drawText(sheet.designation(for: team), at: FIVBScoresheetLayout.sanctionTeamPoint(row: row), font: small, align: .center)
                 drawText("\(set)", at: FIVBScoresheetLayout.sanctionSetPoint(row: row), font: small, align: .center)
                 drawText(score, at: FIVBScoresheetLayout.sanctionScorePoint(row: row), font: small, align: .center)
             case let .pointsAtChange(points):
@@ -193,11 +193,74 @@ enum FIVBScoresheetRenderer {
         }
     }
 
-    private static func teamName(_ team: TeamSide, sheet: FIVBScoresheetMarks) -> String {
-        if team == .home {
-            return sheet.texts.first { $0.anchor == .teamAName }?.value ?? "A"
+    private static func drawRoster(_ players: [FIVBRosterEntry], teamA: Bool, captain: Int?, font: UIFont) {
+        for (row, player) in players.prefix(12).enumerated() where player.jersey > 0 {
+            let jersey = FIVBScoresheetLayout.rosterJerseyPoint(teamA: teamA, row: row)
+            drawText("\(player.jersey)", at: jersey, font: font, align: .center)
+            drawText(player.name, at: FIVBScoresheetLayout.rosterNamePoint(teamA: teamA, row: row), font: font, align: .left)
+            if player.jersey == captain {
+                circle(at: jersey, radius: 5.4)
+            }
         }
-        return sheet.texts.first { $0.anchor == .teamBName }?.value ?? "B"
+    }
+
+    private static func drawLiberos(_ players: [FIVBRosterEntry], teamA: Bool, captain: Int?, font: UIFont) {
+        for (row, player) in players.prefix(2).enumerated() where player.jersey > 0 {
+            let jersey = FIVBScoresheetLayout.liberoJerseyPoint(teamA: teamA, row: row)
+            drawText("\(player.jersey)", at: jersey, font: font, align: .center)
+            drawText(player.name, at: FIVBScoresheetLayout.liberoNamePoint(teamA: teamA, row: row), font: font, align: .left)
+            if player.jersey == captain {
+                circle(at: jersey, radius: 5.4)
+            }
+        }
+    }
+
+    private static func drawOfficials(_ sheet: FIVBScoresheetMarks, font: UIFont) {
+        let rowsA = [
+            sheet.staffA.coach,
+            sheet.staffA.assistantCoach1,
+            sheet.staffA.assistantCoach2,
+            sheet.staffA.therapist,
+            sheet.staffA.medicalDoctor
+        ]
+        let rowsB = [
+            sheet.staffB.coach,
+            sheet.staffB.assistantCoach1,
+            sheet.staffB.assistantCoach2,
+            sheet.staffB.therapist,
+            sheet.staffB.medicalDoctor
+        ]
+        for (row, name) in rowsA.enumerated() where !name.isEmpty {
+            drawText(name, at: FIVBScoresheetLayout.officialNamePoint(teamA: true, row: row), font: font, align: .left)
+        }
+        for (row, name) in rowsB.enumerated() where !name.isEmpty {
+            drawText(name, at: FIVBScoresheetLayout.officialNamePoint(teamA: false, row: row), font: font, align: .left)
+        }
+        drawSignature(sheet.staffA.captainSignaturePNG, in: FIVBScoresheetLayout.captainSignatureRect(teamA: true))
+        drawSignature(sheet.staffB.captainSignaturePNG, in: FIVBScoresheetLayout.captainSignatureRect(teamA: false))
+        drawSignature(sheet.staffA.coachSignaturePNG, in: FIVBScoresheetLayout.coachSignatureRect(teamA: true))
+        drawSignature(sheet.staffB.coachSignaturePNG, in: FIVBScoresheetLayout.coachSignatureRect(teamA: false))
+    }
+
+    private static func drawApprovalOfficials(_ officials: MatchOfficials, font: UIFont) {
+        let names = [officials.firstReferee, officials.secondReferee, officials.scorer, officials.assistantScorer]
+        for (row, name) in names.enumerated() where !name.isEmpty {
+            drawText(name, at: FIVBScoresheetLayout.approvalOfficialPoint(row), font: font, align: .left)
+        }
+        let judges = [officials.lineJudge1, officials.lineJudge2, officials.lineJudge3, officials.lineJudge4]
+        for (index, name) in judges.enumerated() where !name.isEmpty {
+            drawText(name, at: FIVBScoresheetLayout.approvalLineJudgePoint(index), font: font, align: .left)
+        }
+    }
+
+    private static func drawSignature(_ data: Data?, in rect: CGRect) {
+        guard let data, let image = UIImage(data: data) else { return }
+        image.draw(in: rect)
+    }
+
+    private static func teamName(_ team: TeamSide, sheet: FIVBScoresheetMarks) -> String {
+        let code = sheet.code(for: team)
+        return code.isEmpty ? (team == .home ? "A" : "B") : code
     }
 
     private static func side(set: Int, team: TeamSide, leftTeamBySet: [Int: TeamSide], afterChange: Bool) -> Bool {
@@ -334,6 +397,19 @@ enum FIVBScoresheetRenderer {
         let path = UIBezierPath(ovalIn: rect)
         UIColor.black.setStroke()
         path.lineWidth = 1
+        path.stroke()
+    }
+
+    private static func crossWholeBox(_ rect: CGRect) {
+        let box = rect.insetBy(dx: 1.8, dy: 1.8)
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: box.minX, y: box.minY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+        path.move(to: CGPoint(x: box.minX, y: box.maxY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.minY))
+        UIColor.black.setStroke()
+        path.lineWidth = 1.15
+        path.lineCapStyle = .round
         path.stroke()
     }
 

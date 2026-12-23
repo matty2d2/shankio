@@ -8,6 +8,7 @@ struct MatchListView: View {
     @Binding var path: NavigationPath
     @Query(sort: \SavedMatch.updatedAt, order: .reverse) private var matches: [SavedMatch]
     @Environment(\.modelContext) private var modelContext
+    @State private var pendingDelete: SavedMatch?
 
     var body: some View {
         ScrollView {
@@ -38,17 +39,15 @@ struct MatchListView: View {
                         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                 } else {
                     ForEach(matches) { match in
-                        Button {
-                            controller.load(match)
-                            path.append(MatchRoute.live)
-                        } label: {
-                            matchRow(match)
-                        }
-                        .contextMenu {
-                            Button("Delete", role: .destructive) {
-                                modelContext.delete(match)
-                            }
-                        }
+                        SavedMatchRow(
+                            match: match,
+                            showsVisibleDelete: DeviceKind.isLaptop,
+                            onOpen: {
+                                controller.load(match)
+                                path.append(MatchRoute.live)
+                            },
+                            onDelete: { pendingDelete = match }
+                        )
                     }
                 }
             }
@@ -56,6 +55,28 @@ struct MatchListView: View {
         }
         .shankioScreen()
         .navigationTitle("Shankio")
+        .confirmationDialog(
+            "Delete this match?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let pendingDelete {
+                    delete(pendingDelete)
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDelete = nil
+            }
+        } message: {
+            if let pendingDelete {
+                Text("\(pendingDelete.homeName) vs \(pendingDelete.awayName)")
+            }
+        }
     }
 
     private var header: some View {
@@ -85,7 +106,65 @@ struct MatchListView: View {
         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func matchRow(_ match: SavedMatch) -> some View {
+    private func delete(_ match: SavedMatch) {
+        controller.forgetIfLoaded(match)
+        modelContext.delete(match)
+        try? modelContext.save()
+    }
+}
+
+private struct SavedMatchRow: View {
+    let match: SavedMatch
+    var showsVisibleDelete: Bool
+    var onOpen: () -> Void
+    var onDelete: () -> Void
+
+    @State private var offset: CGFloat = 0
+    @State private var dragStart: CGFloat = 0
+    private let actionWidth: CGFloat = 64
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack(alignment: .trailing) {
+                if !showsVisibleDelete {
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: actionWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(offset < 0 ? 1 : 0)
+                }
+
+                Button(action: onOpen) {
+                    matchSummary
+                }
+                .buttonStyle(.plain)
+                .offset(x: showsVisibleDelete ? 0 : offset)
+                .gesture(swipeGesture, including: showsVisibleDelete ? .none : .all)
+            }
+            .clipped()
+
+            if showsVisibleDelete {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.red)
+                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete \(match.homeName) vs \(match.awayName)")
+            }
+        }
+    }
+
+    private var matchSummary: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(match.homeName) vs \(match.awayName)")
@@ -105,5 +184,20 @@ struct MatchListView: View {
         }
         .padding()
         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                offset = min(0, max(-actionWidth, dragStart + value.translation.width))
+            }
+            .onEnded { value in
+                let shouldOpen = offset < -actionWidth / 2 || value.predictedEndTranslation.width < -actionWidth
+                withAnimation(.easeOut(duration: 0.15)) {
+                    offset = shouldOpen ? -actionWidth : 0
+                    dragStart = offset
+                }
+            }
     }
 }

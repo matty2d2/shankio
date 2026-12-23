@@ -5,6 +5,26 @@ import ShankioCore
 enum FIVBScoresheetLayout {
     static let pageSize = CGSize(width: 1190.55, height: 841.89)
 
+    /// Top-left origin crop of one set panel on the A3 sheet.
+    /// Matches the SET column through the far POINTS column, including every service round.
+    static func confirmationCrop(set index: Int) -> CGRect {
+        switch index {
+        case 1:
+            return CGRect(x: 158, y: 111, width: 506, height: 168)
+        case 2:
+            return CGRect(x: 658, y: 111, width: 502, height: 168)
+        case 3:
+            return CGRect(x: 158, y: 274, width: 506, height: 166)
+        case 4:
+            return CGRect(x: 658, y: 274, width: 502, height: 166)
+        default:
+            return CGRect(x: 170, y: 436, width: 764, height: 155)
+        }
+    }
+
+    /// Right-hand TEAMS / LIBERO / OFFICIALS / SIGNATURES panel.
+    static let approvalCrop = CGRect(x: 918, y: 436, width: 240, height: 388)
+
     static func textPoint(_ anchor: FIVBAnchor, setIndex: Int?) -> CGPoint {
         switch anchor {
         case .date: return CGPoint(x: 486, y: 65)
@@ -183,6 +203,28 @@ enum FIVBScoresheetLayout {
         )
     }
 
+    /// Full service box. The printed round number sits in the top-right corner.
+    static func serviceBoxRect(set: Int, leftSide: Bool, column: Int, round: Int, afterChange: Bool) -> CGRect? {
+        let maxRound = set == 5 ? 6 : 8
+        guard round >= 1, round <= maxRound else { return nil }
+        let roman = romanOrigin(set: set, leftSide: leftSide, afterChange: afterChange)
+        let box = round - 1
+        let rows = set == 5 ? 3 : 4
+        let subCol = box / rows
+        let subRow = box % rows
+        let xStep: CGFloat = set == 5 ? 15.3 : 15.55
+        let yStep: CGFloat = set == 5 ? 14.8 : 14.66
+        let columnStep: CGFloat = set == 5 ? 31.5 : 31.4
+        let right = roman.x + CGFloat(column) * columnStep + CGFloat(subCol) * xStep
+        let top: CGFloat
+        if set == 5 {
+            top = 544.0 + CGFloat(subRow) * yStep
+        } else {
+            top = ((set == 1 || set == 2) ? 217.0 : 379.4) + CGFloat(subRow) * yStep
+        }
+        return CGRect(x: right - xStep, y: top, width: xStep, height: yStep)
+    }
+
     /// Empty body of the service box. The printed round number sits in the top-right corner.
     static func serviceScorePoint(set: Int, leftSide: Bool, column: Int, round: Int, afterChange: Bool) -> CGPoint? {
         guard let number = servicePoint(set: set, leftSide: leftSide, column: column, round: round, afterChange: afterChange) else {
@@ -325,12 +367,75 @@ enum FIVBScoresheetLayout {
         CGPoint(x: column.x, y: 768.5)
     }
 
+    /// Centres of the printed N° boxes. Team A 927.00–940.50, Team B 1040.50–1055.00.
+    static func rosterJerseyPoint(teamA: Bool, row: Int) -> CGPoint {
+        CGPoint(x: teamA ? 933.75 : 1047.75, y: rosterRowCenter(row))
+    }
+
+    static func rosterNamePoint(teamA: Bool, row: Int) -> CGPoint {
+        CGPoint(x: teamA ? 943.5 : 1057.5, y: rosterRowCenter(row))
+    }
+
     static func rosterPoint(teamA: Bool, row: Int) -> CGPoint {
-        CGPoint(x: teamA ? 934 : 1048, y: 495.2 + CGFloat(row) * 12.55)
+        rosterJerseyPoint(teamA: teamA, row: row)
+    }
+
+    static func liberoJerseyPoint(teamA: Bool, row: Int) -> CGPoint {
+        CGPoint(x: teamA ? 933.75 : 1047.75, y: 668.0 + CGFloat(row) * 11.25)
+    }
+
+    static func liberoNamePoint(teamA: Bool, row: Int) -> CGPoint {
+        CGPoint(x: teamA ? 943.5 : 1057.5, y: 668.0 + CGFloat(row) * 11.25)
     }
 
     static func liberoPoint(teamA: Bool, row: Int) -> CGPoint {
-        CGPoint(x: teamA ? 934 : 1048, y: 668.5 + CGFloat(row) * 12)
+        liberoJerseyPoint(teamA: teamA, row: row)
+    }
+
+    static func rosterTeamCodePoints(teamA: Bool) -> [CGPoint] {
+        teamA
+            ? threeCharacterPoints(box: (966.0, 444.5, 1014.0, 460.5), ticks: (982.0, 998.0))
+            : threeCharacterPoints(box: (1062.5, 444.5, 1110.0, 460.5), ticks: (1078.0, 1094.0))
+    }
+
+    /// Printed A/B circles in the TEAMS roster header.
+    /// Left circle 932.90–953.82, right circle 1127.78–1148.70, both y 443.24–464.43.
+    static func rosterDesignationPoint(teamA: Bool) -> CGPoint {
+        CGPoint(x: teamA ? 943.36 : 1138.24, y: 453.83)
+    }
+
+    private static func rosterRowCenter(_ row: Int) -> CGFloat {
+        let centers: [CGFloat] = [
+            482.25, 495.00, 507.75, 520.25, 532.75, 545.25,
+            557.25, 569.25, 582.00, 594.75, 607.50, 620.25
+        ]
+        return centers[max(0, min(row, centers.count - 1))]
+    }
+
+    static func officialNamePoint(teamA: Bool, row: Int) -> CGPoint {
+        let ys: [CGFloat] = [713.5, 725.2, 737.0, 749.0, 760.3]
+        let y = ys[max(0, min(row, ys.count - 1))]
+        return CGPoint(x: teamA ? 932 : 1056, y: y)
+    }
+
+    /// Captain box 765.78–793.17; coach box 793.17–820.96. Signatures sit to the right of the printed labels.
+    static func captainSignatureRect(teamA: Bool) -> CGRect {
+        CGRect(x: teamA ? 982 : 1096, y: 768.4, width: 54, height: 22.4)
+    }
+
+    static func coachSignatureRect(teamA: Bool) -> CGRect {
+        CGRect(x: teamA ? 982 : 1096, y: 796.0, width: 54, height: 22.4)
+    }
+
+    static func approvalOfficialPoint(_ row: Int) -> CGPoint {
+        let ys: [CGFloat] = [732.4, 748.5, 764.5, 780.5]
+        return CGPoint(x: 268, y: ys[max(0, min(row, ys.count - 1))])
+    }
+
+    static func approvalLineJudgePoint(_ index: Int) -> CGPoint {
+        let left = index == 0 || index == 2
+        let top = index < 2
+        return CGPoint(x: left ? 248 : 492, y: top ? 796.5 : 812.5)
     }
 
     static let pointsAtChange = CGPoint(x: 849, y: 453.6)

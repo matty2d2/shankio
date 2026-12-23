@@ -49,10 +49,26 @@ public struct FIVBScoresheetMarks: Equatable, Sendable {
     public var texts: [FIVBAnchoredText]
     public var rosterA: [FIVBRosterEntry]
     public var rosterB: [FIVBRosterEntry]
-    public var liberosA: [Int]
-    public var liberosB: [Int]
+    public var liberosA: [FIVBRosterEntry]
+    public var liberosB: [FIVBRosterEntry]
+    public var captainA: Int?
+    public var captainB: Int?
+    public var staffA: TeamStaff
+    public var staffB: TeamStaff
+    public var officials: MatchOfficials
     public var results: [FIVBSetResultLine]
     public var totals: FIVBSetResultLine
+    public var homeCode: String
+    public var awayCode: String
+    public var teamASide: TeamSide
+
+    public func code(for side: TeamSide) -> String {
+        side == .home ? homeCode : awayCode
+    }
+
+    public func designation(for side: TeamSide) -> String {
+        side == teamASide ? "A" : "B"
+    }
 }
 
 public struct FIVBSetResultLine: Equatable, Sendable {
@@ -104,10 +120,12 @@ private struct MarkerState {
         texts.append(FIVBAnchoredText(anchor: .date, value: formatter.string(from: config.createdAt), setIndex: nil))
         formatter.dateFormat = "HH:mm"
         texts.append(FIVBAnchoredText(anchor: .time, value: formatter.string(from: config.createdAt), setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .teamAName, value: config.home.scoresheetCode, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .teamBName, value: config.away.scoresheetCode, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .resultsTeamA, value: config.home.scoresheetCode, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .resultsTeamB, value: config.away.scoresheetCode, setIndex: nil))
+        let teamA = config.team(config.teamASide)
+        let teamB = config.team(config.teamBSide)
+        texts.append(FIVBAnchoredText(anchor: .teamAName, value: teamA.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .teamBName, value: teamB.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .resultsTeamA, value: teamA.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .resultsTeamB, value: teamB.scoresheetCode, setIndex: nil))
     }
 
     mutating func apply(event: MatchEvent, session: MatchSession) {
@@ -347,7 +365,9 @@ private struct MarkerState {
         case .disqualification: column = .disqualification
         }
         // 3.8.b score at the moment of the sanction, Team A first.
-        let score = "\(set?.scoreHome ?? 0):\(set?.scoreAway ?? 0)"
+        let scoreA = set?.score(for: config.teamASide) ?? 0
+        let scoreB = set?.score(for: config.teamBSide) ?? 0
+        let score = "\(scoreA):\(scoreB)"
         let row = marks.filter {
             if case .sanction = $0 { return true }
             return false
@@ -416,14 +436,14 @@ private struct MarkerState {
         results.append(
             FIVBSetResultLine(
                 setIndex: state.index,
-                timeoutsA: state.timeouts[.home, default: 0],
-                timeoutsB: state.timeouts[.away, default: 0],
-                subsA: state.subCount[.home, default: 0],
-                subsB: state.subCount[.away, default: 0],
-                winsA: winner == .home ? 1 : 0,
-                winsB: winner == .away ? 1 : 0,
-                pointsA: home,
-                pointsB: away,
+                timeoutsA: state.timeouts[config.teamASide, default: 0],
+                timeoutsB: state.timeouts[config.teamBSide, default: 0],
+                subsA: state.subCount[config.teamASide, default: 0],
+                subsB: state.subCount[config.teamBSide, default: 0],
+                winsA: winner == config.teamASide ? 1 : 0,
+                winsB: winner == config.teamBSide ? 1 : 0,
+                pointsA: config.teamASide == .home ? home : away,
+                pointsB: config.teamBSide == .home ? home : away,
                 durationMinutes: duration
             )
         )
@@ -493,15 +513,25 @@ private struct MarkerState {
             pointsB: results.reduce(0) { $0 + $1.pointsB },
             durationMinutes: totalSetMinutes
         )
+        let teamA = config.team(config.teamASide)
+        let teamB = config.team(config.teamBSide)
         return FIVBScoresheetMarks(
             marks: marks,
             texts: texts,
-            rosterA: config.home.regularPlayers.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
-            rosterB: config.away.regularPlayers.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
-            liberosA: config.home.liberos.map(\.jerseyNumber),
-            liberosB: config.away.liberos.map(\.jerseyNumber),
+            rosterA: teamA.regularPlayers.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
+            rosterB: teamB.regularPlayers.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
+            liberosA: teamA.liberos.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
+            liberosB: teamB.liberos.map { FIVBRosterEntry(jersey: $0.jerseyNumber, name: $0.displayName) },
+            captainA: teamA.staff.captainId.flatMap { teamA.player(id: $0)?.jerseyNumber },
+            captainB: teamB.staff.captainId.flatMap { teamB.player(id: $0)?.jerseyNumber },
+            staffA: teamA.staff,
+            staffB: teamB.staff,
+            officials: config.officials,
             results: results,
-            totals: totals
+            totals: totals,
+            homeCode: config.home.scoresheetCode,
+            awayCode: config.away.scoresheetCode,
+            teamASide: config.teamASide
         )
     }
 

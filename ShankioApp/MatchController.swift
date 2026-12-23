@@ -55,6 +55,17 @@ final class MatchController {
         publishMirror()
     }
 
+    func forgetIfLoaded(_ saved: SavedMatch) {
+        guard savedMatch?.id == saved.id else { return }
+        session = nil
+        savedMatch = nil
+        lastResult = nil
+        banner = nil
+        toast = nil
+        pendingServerConfirmation = nil
+        confirmedServer = nil
+    }
+
     func load(_ saved: SavedMatch) {
         do {
             let config = try saved.decodedConfig()

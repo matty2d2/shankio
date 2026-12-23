@@ -391,13 +391,7 @@ struct MatchLogView: View {
     }
 
     private var allowsClickToDelete: Bool {
-        if ProcessInfo.processInfo.isiOSAppOnMac { return true }
-        if UIDevice.current.userInterfaceIdiom == .mac { return true }
-        #if targetEnvironment(macCatalyst) || targetEnvironment(simulator)
-        return true
-        #else
-        return false
-        #endif
+        DeviceKind.isLaptop
     }
 }
 

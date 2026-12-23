@@ -6,23 +6,24 @@ struct SetScoresheetConfirmationView: View {
     @Bindable var controller: MatchController
     var onConfirm: () -> Void
 
-    @State private var pdfData: Data?
+    @State private var setImage: UIImage?
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.title2.bold())
-                Text("Check the written set on the scoresheet. Undo the last action if something is wrong, or confirm to change sides.")
-                    .font(.subheadline)
-                    .foregroundStyle(ShankioTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal)
+            resultHeader
+            Text("Check the written set on the scoresheet. Undo the last action if something is wrong, or confirm to change sides.")
+                .font(.subheadline)
+                .foregroundStyle(ShankioTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
 
             Group {
-                if let pdfData {
-                    ScoresheetPDFView(data: pdfData)
+                if let setImage {
+                    Image(uiImage: setImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(8)
                 } else {
                     ProgressView("Preparing scoresheet")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,10 +48,27 @@ struct SetScoresheetConfirmationView: View {
             .padding(.bottom, 8)
         }
         .padding(.top, 8)
-        .onAppear(perform: refreshPDF)
+        .onAppear(perform: refreshPreview)
         .onChange(of: controller.session?.events.count) { _, _ in
-            refreshPDF()
+            refreshPreview()
         }
+    }
+
+    private var resultHeader: some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.title2.bold())
+            if let set = controller.state?.currentSet, let config = controller.config {
+                Text("\(config.home.name)  \(set.scoreHome) – \(set.scoreAway)  \(config.away.name)")
+                    .font(.title3.weight(.semibold))
+                if let winner = set.winner {
+                    Text("\(config.team(winner).name) wins the set")
+                        .font(.subheadline)
+                        .foregroundStyle(ShankioTheme.textSecondary)
+                }
+            }
+        }
+        .padding(.horizontal)
     }
 
     private var title: String {
@@ -65,30 +83,15 @@ struct SetScoresheetConfirmationView: View {
         controller.state?.phase == .complete ? "Confirm scoresheet" : "Confirm change sides"
     }
 
-    private func refreshPDF() {
-        guard let session = controller.session else {
-            pdfData = nil
+    private func refreshPreview() {
+        guard let session = controller.session, let setIndex = session.state.currentSet?.index else {
+            setImage = nil
             return
         }
-        pdfData = PDFExporter.makePDF(config: session.config, events: session.events)
-    }
-}
-
-private struct ScoresheetPDFView: UIViewRepresentable {
-    let data: Data
-
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
-        view.backgroundColor = .white
-        view.document = PDFDocument(data: data)
-        return view
-    }
-
-    func updateUIView(_ uiView: PDFView, context: Context) {
-        uiView.document = PDFDocument(data: data)
-        uiView.autoScales = true
+        setImage = PDFExporter.confirmationSetImage(
+            config: session.config,
+            events: session.events,
+            setIndex: setIndex
+        )
     }
 }

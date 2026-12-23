@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum ShankioTheme {
     static let background = Color(red: 0.05, green: 0.07, blue: 0.12)
@@ -34,6 +35,18 @@ struct ShankioBackground: ViewModifier {
 extension View {
     func shankioScreen() -> some View {
         modifier(ShankioBackground())
+    }
+}
+
+enum DeviceKind {
+    static var isLaptop: Bool {
+        if ProcessInfo.processInfo.isiOSAppOnMac { return true }
+        if UIDevice.current.userInterfaceIdiom == .mac { return true }
+        #if targetEnvironment(macCatalyst) || targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
     }
 }
 

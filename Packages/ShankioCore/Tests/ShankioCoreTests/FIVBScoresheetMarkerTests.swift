@@ -162,5 +162,56 @@ struct FIVBScoresheetMarkerTests {
         let team = try JSONDecoder().decode(Team.self, from: Data(json.utf8))
         #expect(team.code == "HOM")
         #expect(team.scoresheetCode == "HOM")
+        #expect(team.staff.coach.isEmpty)
+    }
+
+    @Test func officialsAndStaffRoundTripOnScoresheetMarks() throws {
+        var session = TestSupport.makeSession()
+        var config = session.config
+        config.home.staff.coach = "Home Coach"
+        config.home.staff.captainId = config.home.regularPlayers[0].id
+        config.away.staff.coach = "Away Coach"
+        config.away.staff.captainId = config.away.regularPlayers[1].id
+        config.officials.firstReferee = "First Ref"
+        config.officials.scorer = "Scorer"
+        session = MatchSession(config: config)
+
+        let csv = ScoresheetExporter.csv(config: config, events: session.events)
+        let log = try FIVBEventLogCSV.parse(csv)
+        #expect(log.config.home.staff.coach == "Home Coach")
+        #expect(log.config.officials.firstReferee == "First Ref")
+        #expect(log.config.officials.scorer == "Scorer")
+
+        let sheet = FIVBScoresheetMarker.marks(config: config, events: session.events)
+        #expect(sheet.captainA == 1)
+        #expect(sheet.captainB == 2)
+        #expect(sheet.staffA.coach == "Home Coach")
+        #expect(sheet.officials.scorer == "Scorer")
+        #expect(sheet.liberosA.count == 2)
+        #expect(sheet.rosterA.count == 8)
+    }
+
+    @Test func homeStartingOnTheRightBecomesTeamB() throws {
+        var session = TestSupport.makeSession()
+        var config = session.config
+        config.homeStartsOn = .right
+        config.home.staff.coach = "Home Coach"
+        config.home.staff.captainId = config.home.regularPlayers[0].id
+        config.away.staff.coach = "Away Coach"
+        config.away.staff.captainId = config.away.regularPlayers[1].id
+        session = MatchSession(config: config)
+
+        let sheet = FIVBScoresheetMarker.marks(config: config, events: session.events)
+        #expect(sheet.teamASide == .away)
+        #expect(sheet.texts.contains(FIVBAnchoredText(anchor: .teamAName, value: "AWY", setIndex: nil)))
+        #expect(sheet.texts.contains(FIVBAnchoredText(anchor: .teamBName, value: "HOM", setIndex: nil)))
+        #expect(sheet.designation(for: .home) == "B")
+        #expect(sheet.designation(for: .away) == "A")
+        #expect(sheet.captainA == 2)
+        #expect(sheet.captainB == 1)
+        #expect(sheet.staffA.coach == "Away Coach")
+        #expect(sheet.staffB.coach == "Home Coach")
+        #expect(sheet.code(for: .home) == "HOM")
+        #expect(sheet.code(for: .away) == "AWY")
     }
 }

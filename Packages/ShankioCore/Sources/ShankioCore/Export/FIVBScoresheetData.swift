@@ -125,24 +125,26 @@ public struct FIVBScoresheetData: Codable, Equatable, Sendable {
 }
 
 public enum FIVBScoresheetBuilder {
-    /// Home is Team A; away is Team B on the FIVB form.
+    /// Team A is the team that starts on the left; Team B is the other team.
     public static func build(config: MatchConfig, events: [MatchEvent]) -> FIVBScoresheetData {
         let session = MatchSession(config: config, events: events)
         let state = session.state
+        let teamA = config.teamASide
+        let teamB = config.teamBSide
 
         var sets: [FIVBSetScoresheetData] = []
         for set in state.sets {
             sets.append(
                 FIVBSetScoresheetData(
                     index: set.index,
-                    lineupA: jerseyLineup(set.startingLineupHome, config: config, side: .home),
-                    lineupB: jerseyLineup(set.startingLineupAway, config: config, side: .away),
-                    pointsA: set.scoreHome,
-                    pointsB: set.scoreAway,
-                    subsA: substitutions(events: events, config: config, setIndex: set.index, team: .home),
-                    subsB: substitutions(events: events, config: config, setIndex: set.index, team: .away),
-                    pointsScoredA: pointRun(events: events, config: config, setIndex: set.index, team: .home),
-                    pointsScoredB: pointRun(events: events, config: config, setIndex: set.index, team: .away)
+                    lineupA: jerseyLineup(teamA == .home ? set.startingLineupHome : set.startingLineupAway, config: config, side: teamA),
+                    lineupB: jerseyLineup(teamB == .home ? set.startingLineupHome : set.startingLineupAway, config: config, side: teamB),
+                    pointsA: set.score(for: teamA),
+                    pointsB: set.score(for: teamB),
+                    subsA: substitutions(events: events, config: config, setIndex: set.index, team: teamA),
+                    subsB: substitutions(events: events, config: config, setIndex: set.index, team: teamB),
+                    pointsScoredA: pointRun(events: events, config: config, setIndex: set.index, team: teamA),
+                    pointsScoredB: pointRun(events: events, config: config, setIndex: set.index, team: teamB)
                 )
             )
         }
@@ -170,19 +172,19 @@ public enum FIVBScoresheetBuilder {
         }
 
         return FIVBScoresheetData(
-            teamAName: config.home.name,
-            teamBName: config.away.name,
+            teamAName: config.team(teamA).name,
+            teamBName: config.team(teamB).name,
             matchDate: config.createdAt,
             sets: sets,
-            setsWonA: state.setsWonHome,
-            setsWonB: state.setsWonAway,
+            setsWonA: teamA == .home ? state.setsWonHome : state.setsWonAway,
+            setsWonB: teamB == .home ? state.setsWonHome : state.setsWonAway,
             winnerSide: state.winner,
             sanctions: sanctions,
             timeouts: timeouts,
-            rosterA: config.home.regularPlayers.map(\.jerseyNumber),
-            rosterB: config.away.regularPlayers.map(\.jerseyNumber),
-            liberosA: config.home.liberos.map(\.jerseyNumber),
-            liberosB: config.away.liberos.map(\.jerseyNumber)
+            rosterA: config.team(teamA).regularPlayers.map(\.jerseyNumber),
+            rosterB: config.team(teamB).regularPlayers.map(\.jerseyNumber),
+            liberosA: config.team(teamA).liberos.map(\.jerseyNumber),
+            liberosB: config.team(teamB).liberos.map(\.jerseyNumber)
         )
     }
 
