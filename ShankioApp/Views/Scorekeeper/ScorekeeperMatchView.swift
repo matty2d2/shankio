@@ -34,12 +34,14 @@ struct ScorekeeperMatchView: View {
                         }
                     }
                 case .complete:
-                    if confirmedFinalScoresheet {
-                        live(session)
-                    } else {
+                    if !confirmedFinalScoresheet {
                         SetScoresheetConfirmationView(controller: controller) {
                             confirmedFinalScoresheet = true
                         }
+                    } else if !session.config.officialsSignedOff {
+                        OfficialSignOffView(controller: controller)
+                    } else {
+                        live(session)
                     }
                 case .inPlay:
                     live(session)
@@ -68,6 +70,7 @@ struct ScorekeeperMatchView: View {
             case .sub(let team, let playerOut):
                 SubstitutionSheet(controller: controller, initialTeam: team, initialPlayerOut: playerOut)
             case .sanction: SanctionSheet(controller: controller)
+            case .remarks: RemarksSheet(controller: controller)
             case .log:
                 NavigationStack { MatchLogView(controller: controller) }
             }
@@ -281,6 +284,7 @@ struct ScorekeeperMatchView: View {
                 serving: set.servingTeam == leftTeam,
                 liberoId: set.libero(for: leftTeam).onCourtLibero,
                 showsJersey: true,
+                captainId: session.state.captain(for: leftTeam),
                 onPlayerTap: substitutionTap(session: session, set: set, team: leftTeam)
             )
             CourtDiagramView(
@@ -289,6 +293,7 @@ struct ScorekeeperMatchView: View {
                 serving: set.servingTeam == rightTeam,
                 liberoId: set.libero(for: rightTeam).onCourtLibero,
                 showsJersey: true,
+                captainId: session.state.captain(for: rightTeam),
                 onPlayerTap: substitutionTap(session: session, set: set, team: rightTeam)
             )
         }
@@ -317,6 +322,7 @@ struct ScorekeeperMatchView: View {
         return LazyVGrid(columns: columns, spacing: 10) {
             tool("Undo", "arrow.uturn.backward") { controller.undo() }
             tool("Card", "rectangle.portrait.fill") { sheet = .sanction }
+            tool("Remarks", "text.alignleft") { sheet = .remarks }
             tool("Log", "list.bullet.rectangle") { sheet = .log }
         }
     }
@@ -336,6 +342,7 @@ struct ScorekeeperMatchView: View {
 private enum ScorekeeperSheet: Identifiable {
     case sub(TeamSide, UUID?)
     case sanction
+    case remarks
     case log
 
     var id: String {
@@ -343,6 +350,7 @@ private enum ScorekeeperSheet: Identifiable {
         case .sub(let team, let playerOut):
             return "sub-\(team.rawValue)-\(playerOut?.uuidString ?? "none")"
         case .sanction: return "sanction"
+        case .remarks: return "remarks"
         case .log: return "log"
         }
     }

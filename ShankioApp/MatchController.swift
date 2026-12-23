@@ -150,11 +150,35 @@ final class MatchController {
         guard let session else { return }
         let undone = lastUndoableEvent(in: session)
         lastResult = session.undo()
+        if session.state.phase != .complete {
+            session.reopenOfficialSignOff()
+        }
         handle(lastResult)
         if lastResult?.applied == true, let undone {
             let detail = actionDescription(undone.payload, config: session.config)
             showToast("Undid \(detail.prefix(1).lowercased())\(detail.dropFirst())")
         }
+    }
+
+    func updateRemarks(_ remarks: String) {
+        guard let session else { return }
+        session.updateRemarks(remarks)
+        refreshObservation()
+        persist()
+    }
+
+    func setOfficialSignature(_ role: OfficialApprovalRole, png: Data?) {
+        guard let session else { return }
+        session.setOfficialSignature(role, png: png)
+        refreshObservation()
+        persist()
+    }
+
+    func completeOfficialSignOff() {
+        guard let session else { return }
+        session.completeOfficialSignOff()
+        refreshObservation()
+        persist()
     }
 
     func deleteLogEvent(_ id: UUID) {
@@ -168,9 +192,9 @@ final class MatchController {
         }
     }
 
-    func substitute(team: TeamSide, playerOut: UUID, playerIn: UUID) {
+    func substitute(team: TeamSide, playerOut: UUID, playerIn: UUID, newCaptainId: UUID? = nil) {
         guard let session else { return }
-        let result = session.substitute(team: team, playerOut: playerOut, playerIn: playerIn)
+        let result = session.substitute(team: team, playerOut: playerOut, playerIn: playerIn, newCaptainId: newCaptainId)
         handle(result)
         toastIfApplied(result, session: session)
     }
@@ -309,10 +333,14 @@ final class MatchController {
         switch payload {
         case let .timeout(team, requestingScore, opponentScore):
             return "Timeout for \(config.team(team).name) at \(requestingScore):\(opponentScore)"
-        case let .substitution(team, playerOut, playerIn, _):
+        case let .substitution(team, playerOut, playerIn, _, newCaptainId):
             let outgoing = config.player(id: playerOut)?.shortLabel ?? "player"
             let incoming = config.player(id: playerIn)?.shortLabel ?? "player"
-            return "Substitution for \(config.team(team).name): \(outgoing) off, \(incoming) on"
+            var text = "Substitution for \(config.team(team).name): \(outgoing) off, \(incoming) on"
+            if let newCaptainId, let captain = config.player(id: newCaptainId)?.shortLabel {
+                text += ", game captain \(captain)"
+            }
+            return text
         case let .sanction(team, card, target, awarded, _, _, _):
             let targetLabel: String
             if case .player(let id) = target {

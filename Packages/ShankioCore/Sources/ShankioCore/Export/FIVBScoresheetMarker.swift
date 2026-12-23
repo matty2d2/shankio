@@ -56,6 +56,7 @@ public struct FIVBScoresheetMarks: Equatable, Sendable {
     public var staffA: TeamStaff
     public var staffB: TeamStaff
     public var officials: MatchOfficials
+    public var remarks: String
     public var results: [FIVBSetResultLine]
     public var totals: FIVBSetResultLine
     public var homeCode: String
@@ -166,7 +167,7 @@ private struct MarkerState {
             }
         case let .timeout(team, requesting, opponent):
             recordTimeout(team: team, requesting: requesting, opponent: opponent)
-        case let .substitution(team, playerOut, playerIn, slotIndex):
+        case let .substitution(team, playerOut, playerIn, slotIndex, _):
             recordSubstitution(team: team, playerOut: playerOut, playerIn: playerIn, slot: slotIndex, session: session)
         case .liberoReplace:
             break
@@ -527,6 +528,7 @@ private struct MarkerState {
             staffA: teamA.staff,
             staffB: teamB.staff,
             officials: config.officials,
+            remarks: config.remarks,
             results: results,
             totals: totals,
             homeCode: config.home.scoresheetCode,

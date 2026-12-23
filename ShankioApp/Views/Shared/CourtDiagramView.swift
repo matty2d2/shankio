@@ -8,6 +8,7 @@ struct CourtDiagramView: View {
     let liberoId: UUID?
     var compact: Bool = false
     var showsJersey: Bool = false
+    var captainId: UUID? = nil
     var onPlayerTap: ((UUID) -> Void)? = nil
 
     var body: some View {
@@ -53,6 +54,7 @@ struct CourtDiagramView: View {
         let player = team.player(id: playerId)
         let isServer = serving && zone == 1
         let isLibero = playerId == liberoId || player?.isLibero == true
+        let isCaptain = playerId == captainId
         let cell = VStack(spacing: 4) {
             Text(CourtZone.roman(zone))
                 .font(.caption.weight(.bold))
@@ -81,7 +83,14 @@ struct CourtDiagramView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isServer ? ShankioTheme.amber : Color.clear, lineWidth: 2)
         )
-        .accessibilityLabel("Zone \(CourtZone.roman(zone)), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")")
+        .overlay(alignment: .topTrailing) {
+            if isCaptain {
+                CaptainMarkView()
+                    .padding(.top, 8)
+                    .padding(.trailing, 8)
+            }
+        }
+        .accessibilityLabel("Zone \(CourtZone.roman(zone)), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")\(isCaptain ? ", game captain" : "")")
 
         return Group {
             if let onPlayerTap, !isLibero {
@@ -96,5 +105,19 @@ struct CourtDiagramView: View {
                 cell
             }
         }
+    }
+}
+
+struct CaptainMarkView: View {
+    var body: some View {
+        Text("C")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .overlay(
+                Circle()
+                    .stroke(Color.white, lineWidth: 1.2)
+            )
+            .accessibilityHidden(true)
     }
 }

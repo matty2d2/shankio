@@ -110,6 +110,7 @@ enum FIVBScoresheetRenderer {
         drawLiberos(sheet.liberosA, teamA: true, captain: sheet.captainA, font: small)
         drawLiberos(sheet.liberosB, teamA: false, captain: sheet.captainB, font: small)
         drawOfficials(sheet, font: small)
+        drawRemarks(sheet.remarks, font: small)
         drawApprovalOfficials(sheet.officials, font: small)
 
         for line in sheet.results {
@@ -242,15 +243,78 @@ enum FIVBScoresheetRenderer {
         drawSignature(sheet.staffB.coachSignaturePNG, in: FIVBScoresheetLayout.coachSignatureRect(teamA: false))
     }
 
+    private static func drawRemarks(_ remarks: String, font: UIFont) {
+        let clamped = ScoresheetRemarks.clamped(remarks)
+        guard !clamped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let lines = remarksLines(clamped, font: font, widths: FIVBScoresheetLayout.remarksLineRects.map(\.width))
+        for (index, line) in lines.enumerated() where index < FIVBScoresheetLayout.remarksLineRects.count {
+            guard !line.isEmpty else { continue }
+            let rect = FIVBScoresheetLayout.remarksLineRects[index]
+            drawText(line, at: CGPoint(x: rect.minX, y: rect.midY), font: font, align: .left)
+        }
+    }
+
+    private static func remarksLines(_ text: String, font: UIFont, widths: [CGFloat]) -> [String] {
+        var output: [String] = []
+        let paragraphs = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for paragraph in paragraphs {
+            guard output.count < widths.count else { break }
+            let remainingWidths = Array(widths[output.count...])
+            let wrapped = wrappedLines(paragraph, font: font, widths: remainingWidths)
+            if wrapped.isEmpty {
+                output.append("")
+            } else {
+                output.append(contentsOf: wrapped)
+            }
+        }
+        return Array(output.prefix(widths.count))
+    }
+
     private static func drawApprovalOfficials(_ officials: MatchOfficials, font: UIFont) {
         let names = [officials.firstReferee, officials.secondReferee, officials.scorer, officials.assistantScorer]
         for (row, name) in names.enumerated() where !name.isEmpty {
             drawText(name, at: FIVBScoresheetLayout.approvalOfficialPoint(row), font: font, align: .left)
         }
+        for role in OfficialApprovalRole.allCases {
+            drawSignature(officials.signaturePNG(for: role), in: FIVBScoresheetLayout.approvalOfficialSignatureRect(role.approvalRow))
+        }
         let judges = [officials.lineJudge1, officials.lineJudge2, officials.lineJudge3, officials.lineJudge4]
         for (index, name) in judges.enumerated() where !name.isEmpty {
             drawText(name, at: FIVBScoresheetLayout.approvalLineJudgePoint(index), font: font, align: .left)
         }
+    }
+
+    private static func wrappedLines(_ text: String, font: UIFont, widths: [CGFloat]) -> [String] {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        var remaining = text
+        var lines: [String] = []
+        for width in widths {
+            guard !remaining.isEmpty else { break }
+            if (remaining as NSString).size(withAttributes: attributes).width <= width {
+                lines.append(remaining)
+                remaining = ""
+                break
+            }
+            var fit = ""
+            for word in remaining.split(separator: " ", omittingEmptySubsequences: false) {
+                let candidate = fit.isEmpty ? String(word) : fit + " " + word
+                if (candidate as NSString).size(withAttributes: attributes).width <= width {
+                    fit = candidate
+                } else {
+                    break
+                }
+            }
+            if fit.isEmpty {
+                var cut = remaining
+                while cut.count > 1, (cut as NSString).size(withAttributes: attributes).width > width {
+                    cut.removeLast()
+                }
+                fit = cut
+            }
+            lines.append(fit)
+            remaining = String(remaining.dropFirst(fit.count)).trimmingCharacters(in: .whitespaces)
+        }
+        return lines
     }
 
     private static func drawSignature(_ data: Data?, in rect: CGRect) {

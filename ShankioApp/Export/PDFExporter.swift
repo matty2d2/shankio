@@ -7,36 +7,37 @@ enum PDFExporter {
     private static let exportDirectoryName = "Scoresheets"
 
     static func confirmationSetImage(config: MatchConfig, events: [MatchEvent], setIndex: Int) -> UIImage? {
-        let data = makePDF(config: config, events: events)
-        guard let document = PDFDocument(data: data), let page = document.page(at: 0) else { return nil }
-        let pageBounds = page.bounds(for: .mediaBox)
-        let scale: CGFloat = 2
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = scale
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: pageBounds.size, format: format)
-        let pageImage = renderer.image { context in
-            UIColor.white.setFill()
-            context.fill(pageBounds)
-            context.cgContext.saveGState()
-            context.cgContext.translateBy(x: 0, y: pageBounds.height)
-            context.cgContext.scaleBy(x: 1, y: -1)
-            page.draw(with: .mediaBox, to: context.cgContext)
-            context.cgContext.restoreGState()
-        }
+        guard let rendered = pageImage(from: makePDF(config: config, events: events)) else { return nil }
         let crop = FIVBScoresheetLayout.confirmationCrop(set: setIndex)
         let scaled = CGRect(
-            x: crop.minX * scale,
-            y: crop.minY * scale,
-            width: crop.width * scale,
-            height: crop.height * scale
+            x: crop.minX * rendered.scale,
+            y: crop.minY * rendered.scale,
+            width: crop.width * rendered.scale,
+            height: crop.height * rendered.scale
         ).integral
-        guard let cgImage = pageImage.cgImage?.cropping(to: scaled) else { return pageImage }
-        return UIImage(cgImage: cgImage, scale: scale, orientation: .up)
+        guard let cgImage = rendered.image.cgImage?.cropping(to: scaled) else { return rendered.image }
+        return UIImage(cgImage: cgImage, scale: rendered.scale, orientation: .up)
+    }
+
+    static func fullScoresheetImage(config: MatchConfig, events: [MatchEvent]) -> UIImage? {
+        pageImage(from: makePDF(config: config, events: events))?.image
     }
 
     static func approvalRosterImage(config: MatchConfig) -> UIImage? {
         let data = FIVBScoresheetRenderer.render(FIVBScoresheetMarker.marks(config: config, events: []))
+        guard let rendered = pageImage(from: data) else { return nil }
+        let crop = FIVBScoresheetLayout.approvalCrop
+        let scaled = CGRect(
+            x: crop.minX * rendered.scale,
+            y: crop.minY * rendered.scale,
+            width: crop.width * rendered.scale,
+            height: crop.height * rendered.scale
+        ).integral
+        guard let cgImage = rendered.image.cgImage?.cropping(to: scaled) else { return rendered.image }
+        return UIImage(cgImage: cgImage, scale: rendered.scale, orientation: .up)
+    }
+
+    private static func pageImage(from data: Data) -> (image: UIImage, scale: CGFloat)? {
         guard let document = PDFDocument(data: data), let page = document.page(at: 0) else { return nil }
         let pageBounds = page.bounds(for: .mediaBox)
         let scale: CGFloat = 2
@@ -44,7 +45,7 @@ enum PDFExporter {
         format.scale = scale
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: pageBounds.size, format: format)
-        let pageImage = renderer.image { context in
+        let image = renderer.image { context in
             UIColor.white.setFill()
             context.fill(pageBounds)
             context.cgContext.saveGState()
@@ -53,15 +54,7 @@ enum PDFExporter {
             page.draw(with: .mediaBox, to: context.cgContext)
             context.cgContext.restoreGState()
         }
-        let crop = FIVBScoresheetLayout.approvalCrop
-        let scaled = CGRect(
-            x: crop.minX * scale,
-            y: crop.minY * scale,
-            width: crop.width * scale,
-            height: crop.height * scale
-        ).integral
-        guard let cgImage = pageImage.cgImage?.cropping(to: scaled) else { return pageImage }
-        return UIImage(cgImage: cgImage, scale: scale, orientation: .up)
+        return (image, scale)
     }
 
     static func makePDF(config: MatchConfig, events: [MatchEvent]) -> Data {

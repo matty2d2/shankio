@@ -207,7 +207,7 @@ public enum FIVBScoresheetBuilder {
         var lines: [FIVBSubstitutionLine] = []
         for event in events {
             prefix.append(event)
-            guard case let .substitution(side, _, playerIn, _) = event.payload, side == team else { continue }
+            guard case let .substitution(side, _, playerIn, _, _) = event.payload, side == team else { continue }
             let session = MatchSession(config: config, events: prefix)
             guard activeSetIndex(session: session, after: event) == setIndex else { continue }
             let scores = scoresForSet(session: session, setIndex: setIndex, fallback: session.state.currentSet)

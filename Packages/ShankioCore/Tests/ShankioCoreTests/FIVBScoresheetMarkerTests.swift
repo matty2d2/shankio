@@ -191,6 +191,31 @@ struct FIVBScoresheetMarkerTests {
         #expect(sheet.rosterA.count == 8)
     }
 
+    @Test func remarksAndOfficialSignaturesRoundTripOnScoresheetMarks() throws {
+        var config = TestSupport.makeSession().config
+        config.officials.firstReferee = "First Ref"
+        config.officials.scorer = "Scorer"
+        config.remarks = "Protest lodged after set 3."
+        config.officials.firstRefereeSignaturePNG = Data([0x89, 0x50, 0x4E, 0x47])
+        config.officialsSignedOff = true
+
+        let csv = ScoresheetExporter.csv(config: config, events: [MatchEvent(payload: .matchConfigured)])
+        let log = try FIVBEventLogCSV.parse(csv)
+        #expect(log.config.remarks == "Protest lodged after set 3.")
+        #expect(log.config.officialsSignedOff)
+        #expect(log.config.officials.firstRefereeSignaturePNG == Data([0x89, 0x50, 0x4E, 0x47]))
+
+        let sheet = FIVBScoresheetMarker.marks(config: config, events: [MatchEvent(payload: .matchConfigured)])
+        #expect(sheet.remarks == "Protest lodged after set 3.")
+        #expect(sheet.officials.firstReferee == "First Ref")
+    }
+
+    @Test func remarksKeepNewLinesAndStopAtSeven() {
+        let eight = (1...8).map { "Line \($0)" }.joined(separator: "\n")
+        #expect(ScoresheetRemarks.clamped(eight) == (1...7).map { "Line \($0)" }.joined(separator: "\n"))
+        #expect(ScoresheetRemarks.clamped("One\nTwo") == "One\nTwo")
+    }
+
     @Test func homeStartingOnTheRightBecomesTeamB() throws {
         var session = TestSupport.makeSession()
         var config = session.config

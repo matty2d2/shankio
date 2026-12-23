@@ -10,6 +10,7 @@ struct SubstitutionSheet: View {
     @State private var team: TeamSide
     @State private var playerOut: UUID?
     @State private var playerIn: UUID?
+    @State private var captainChoice: UUID?
 
     init(controller: MatchController, initialTeam: TeamSide = .home, initialPlayerOut: UUID? = nil) {
         self.controller = controller
@@ -52,8 +53,19 @@ struct SubstitutionSheet: View {
                         substitutionCourt(
                             team: config.team(team),
                             lineup: set.lineup(for: team),
-                            highlightedZone: playerOut.flatMap { set.lineup(for: team).zone(of: $0) }
+                            highlightedZone: playerOut.flatMap { set.lineup(for: team).zone(of: $0) },
+                            captainId: controller.state?.captain(for: team)
                         )
+
+                        if captainMustBeRedesignated, let playerIn {
+                            captainPicker(
+                                team: team,
+                                set: set,
+                                config: config,
+                                playerOut: playerOut,
+                                playerIn: playerIn
+                            )
+                        }
                     }
                 }
                 .padding()
@@ -63,16 +75,29 @@ struct SubstitutionSheet: View {
             .navigationTitle("Substitution")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { team = initialTeam }
+            .onChange(of: playerIn) { _, newValue in
+                if captainMustBeRedesignated {
+                    captainChoice = newValue
+                }
+            }
+            .onChange(of: playerOut) { _, _ in
+                captainChoice = playerIn
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
                         if let playerOut, let playerIn {
-                            controller.substitute(team: team, playerOut: playerOut, playerIn: playerIn)
+                            controller.substitute(
+                                team: team,
+                                playerOut: playerOut,
+                                playerIn: playerIn,
+                                newCaptainId: captainMustBeRedesignated ? (captainChoice ?? playerIn) : nil
+                            )
                             dismiss()
                         }
                     }
-                    .disabled(playerOut == nil || playerIn == nil)
+                    .disabled(playerOut == nil || playerIn == nil || (captainMustBeRedesignated && (captainChoice ?? playerIn) == nil))
                 }
             }
         }
@@ -134,7 +159,61 @@ struct SubstitutionSheet: View {
         .accessibilityLabel("\(title), \(player?.shortLabel ?? "empty")")
     }
 
-    private func substitutionCourt(team: Team, lineup: RotationLineup, highlightedZone: Int?) -> some View {
+    private var captainMustBeRedesignated: Bool {
+        guard let playerOut, let playerIn, let set = controller.state?.currentSet else { return false }
+        let teamCaptain = controller.config?.team(team).staff.captainId
+        var onCourt = Set(set.lineup(for: team).slots)
+        onCourt.remove(playerOut)
+        onCourt.insert(playerIn)
+        if let teamCaptain, onCourt.contains(teamCaptain) {
+            return false
+        }
+        return playerOut == controller.state?.captain(for: team)
+    }
+
+    private func captainPicker(
+        team: TeamSide,
+        set: SetState,
+        config: MatchConfig,
+        playerOut: UUID?,
+        playerIn: UUID
+    ) -> some View {
+        let candidates = captainCandidates(team: team, set: set, config: config, playerOut: playerOut, playerIn: playerIn)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Game captain")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(ShankioTheme.textSecondary)
+            Picker("Game captain", selection: Binding(
+                get: { captainChoice ?? playerIn },
+                set: { captainChoice = $0 }
+            )) {
+                ForEach(candidates) { player in
+                    Text(player.shortLabel).tag(player.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private func captainCandidates(
+        team: TeamSide,
+        set: SetState,
+        config: MatchConfig,
+        playerOut: UUID?,
+        playerIn: UUID
+    ) -> [Player] {
+        set.lineup(for: team).slots.compactMap { id in
+            let resolved = id == playerOut ? playerIn : id
+            return config.player(id: resolved)
+        }
+        .filter { !$0.isLibero }
+    }
+
+    private func substitutionCourt(team: Team, lineup: RotationLineup, highlightedZone: Int?, captainId: UUID?) -> some View {
         VStack(spacing: 8) {
             Text("NET")
                 .font(.caption2.weight(.semibold))
@@ -145,14 +224,14 @@ struct SubstitutionSheet: View {
 
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    zoneBox(4, team: team, lineup: lineup, highlighted: highlightedZone == 4)
-                    zoneBox(3, team: team, lineup: lineup, highlighted: highlightedZone == 3)
-                    zoneBox(2, team: team, lineup: lineup, highlighted: highlightedZone == 2)
+                    zoneBox(4, team: team, lineup: lineup, highlighted: highlightedZone == 4, captainId: captainId)
+                    zoneBox(3, team: team, lineup: lineup, highlighted: highlightedZone == 3, captainId: captainId)
+                    zoneBox(2, team: team, lineup: lineup, highlighted: highlightedZone == 2, captainId: captainId)
                 }
                 HStack(spacing: 8) {
-                    zoneBox(5, team: team, lineup: lineup, highlighted: highlightedZone == 5)
-                    zoneBox(6, team: team, lineup: lineup, highlighted: highlightedZone == 6)
-                    zoneBox(1, team: team, lineup: lineup, highlighted: highlightedZone == 1)
+                    zoneBox(5, team: team, lineup: lineup, highlighted: highlightedZone == 5, captainId: captainId)
+                    zoneBox(6, team: team, lineup: lineup, highlighted: highlightedZone == 6, captainId: captainId)
+                    zoneBox(1, team: team, lineup: lineup, highlighted: highlightedZone == 1, captainId: captainId)
                 }
             }
             .padding(10)
@@ -160,10 +239,11 @@ struct SubstitutionSheet: View {
         }
     }
 
-    private func zoneBox(_ zone: Int, team: Team, lineup: RotationLineup, highlighted: Bool) -> some View {
+    private func zoneBox(_ zone: Int, team: Team, lineup: RotationLineup, highlighted: Bool, captainId: UUID?) -> some View {
         let playerId = lineup.player(inZone: zone)
         let player = team.player(id: playerId)
         let canSelect = player?.isLibero != true
+        let isCaptain = playerId == captainId
         return Button {
             toggleOffPlayer(playerId, canSelect: canSelect)
         } label: {
@@ -181,6 +261,13 @@ struct SubstitutionSheet: View {
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(highlighted ? ShankioTheme.amber : Color.white.opacity(0.12), lineWidth: highlighted ? 2 : 1)
             )
+            .overlay(alignment: .topTrailing) {
+                if isCaptain {
+                    CaptainMarkView()
+                        .padding(.top, 8)
+                        .padding(.trailing, 8)
+                }
+            }
         }
         .buttonStyle(.plain)
         .disabled(!canSelect)
@@ -330,6 +417,59 @@ struct SanctionSheet: View {
             return .player(playerId)
         }
         return otherTarget?.sanctionTarget
+    }
+}
+
+struct RemarksSheet: View {
+    @Bindable var controller: MatchController
+    @Environment(\.dismiss) private var dismiss
+    @State private var remarks = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Up to 7 lines, matching the remarks rows on the scoresheet.")
+                    .font(.subheadline)
+                    .foregroundStyle(ShankioTheme.textSecondary)
+                TextEditor(text: $remarks)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(ShankioTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                    .onChange(of: remarks) { _, value in
+                        let clamped = ScoresheetRemarks.clamped(value)
+                        if clamped != value {
+                            remarks = clamped
+                        }
+                    }
+                Text("\(lineCount) / \(ScoresheetRemarks.maxLines) lines")
+                    .font(.footnote)
+                    .foregroundStyle(ShankioTheme.textSecondary)
+                Spacer()
+            }
+            .padding()
+            .shankioScreen()
+            .navigationTitle("Remarks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        controller.updateRemarks(remarks)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                remarks = ScoresheetRemarks.clamped(controller.config?.remarks ?? "")
+            }
+        }
+    }
+
+    private var lineCount: Int {
+        remarks.split(separator: "\n", omittingEmptySubsequences: false).count
     }
 }
 

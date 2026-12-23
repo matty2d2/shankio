@@ -30,7 +30,7 @@ public struct MatchEvent: Identifiable, Codable, Equatable, Sendable {
             sideOutScore: Int?
         )
         case scoreOverride(home: Int, away: Int, reason: String)
-        case substitution(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int)
+        case substitution(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int, newCaptainId: UUID?)
         case liberoReplace(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int)
         case timeout(team: TeamSide, requestingScore: Int, opponentScore: Int)
         case sanction(
@@ -67,7 +67,7 @@ extension MatchEvent.Payload: Codable {
     }
 
     private enum SubstitutionKeys: String, CodingKey {
-        case team, playerOut, playerIn, slotIndex
+        case team, playerOut, playerIn, slotIndex, newCaptainId
     }
 
     private enum TimeoutKeys: String, CodingKey {
@@ -126,7 +126,8 @@ extension MatchEvent.Payload: Codable {
                 team: try nested.decode(TeamSide.self, forKey: .team),
                 playerOut: try nested.decode(UUID.self, forKey: .playerOut),
                 playerIn: try nested.decode(UUID.self, forKey: .playerIn),
-                slotIndex: try nested.decode(Int.self, forKey: .slotIndex)
+                slotIndex: try nested.decode(Int.self, forKey: .slotIndex),
+                newCaptainId: try nested.decodeIfPresent(UUID.self, forKey: .newCaptainId)
             )
         } else if container.contains(.liberoReplace) {
             let nested = try container.nestedContainer(keyedBy: SubstitutionKeys.self, forKey: .liberoReplace)
@@ -197,12 +198,13 @@ extension MatchEvent.Payload: Codable {
             try nested.encode(home, forKey: .home)
             try nested.encode(away, forKey: .away)
             try nested.encode(reason, forKey: .reason)
-        case let .substitution(team, playerOut, playerIn, slotIndex):
+        case let .substitution(team, playerOut, playerIn, slotIndex, newCaptainId):
             var nested = container.nestedContainer(keyedBy: SubstitutionKeys.self, forKey: .substitution)
             try nested.encode(team, forKey: .team)
             try nested.encode(playerOut, forKey: .playerOut)
             try nested.encode(playerIn, forKey: .playerIn)
             try nested.encode(slotIndex, forKey: .slotIndex)
+            try nested.encodeIfPresent(newCaptainId, forKey: .newCaptainId)
         case let .liberoReplace(team, playerOut, playerIn, slotIndex):
             var nested = container.nestedContainer(keyedBy: SubstitutionKeys.self, forKey: .liberoReplace)
             try nested.encode(team, forKey: .team)

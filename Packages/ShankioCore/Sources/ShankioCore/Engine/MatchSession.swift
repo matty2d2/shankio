@@ -127,16 +127,27 @@ public final class MatchSession {
         team: TeamSide,
         playerOut: UUID,
         playerIn: UUID,
+        newCaptainId: UUID? = nil,
         timestamp: Date = Date()
     ) -> ApplyResult {
         if let error = RulesEngine.canSubstitute(state: state, team: team, playerOut: playerOut, playerIn: playerIn) {
             return .blocked(errors: [error])
         }
         let slot = state.currentSet!.lineup(for: team).slots.firstIndex(of: playerOut)!
+        let captainAfterSub = resolvedCaptain(team: team, playerOut: playerOut, playerIn: playerIn, requested: newCaptainId)
+        if let error = captainError(team: team, playerOut: playerOut, playerIn: playerIn, captainId: captainAfterSub) {
+            return .blocked(errors: [error])
+        }
         appendAndApply(
             MatchEvent(
                 timestamp: timestamp,
-                payload: .substitution(team: team, playerOut: playerOut, playerIn: playerIn, slotIndex: slot)
+                payload: .substitution(
+                    team: team,
+                    playerOut: playerOut,
+                    playerIn: playerIn,
+                    slotIndex: slot,
+                    newCaptainId: needsGameCaptainDesignation(team: team, playerOut: playerOut, playerIn: playerIn) ? captainAfterSub : nil
+                )
             )
         )
         return .success()
@@ -291,6 +302,22 @@ public final class MatchSession {
         replay(events)
     }
 
+    public func updateRemarks(_ remarks: String) {
+        config.remarks = ScoresheetRemarks.clamped(remarks)
+    }
+
+    public func setOfficialSignature(_ role: OfficialApprovalRole, png: Data?) {
+        config.officials.setSignaturePNG(png, for: role)
+    }
+
+    public func completeOfficialSignOff() {
+        config.officialsSignedOff = true
+    }
+
+    public func reopenOfficialSignOff() {
+        config.officialsSignedOff = false
+    }
+
     // MARK: - Internals
 
     private func finishRallySideEffects(timestamp: Date, warnings: [RuleWarning]) -> ApplyResult {
@@ -298,6 +325,7 @@ public final class MatchSession {
         var prompts: [SideChangePrompt] = []
 
         settleLiberoPositions()
+        refreshGameCaptains()
 
         if let set = state.currentSet, !set.isComplete {
             if let prompt = RulesEngine.sideChangeAfterRally(state: state, set: set) {
@@ -471,10 +499,12 @@ public final class MatchSession {
             state.phase = .inPlay
             state.pendingSideChange = nil
             state.nextSetIndex = setIndex + 1
+            refreshGameCaptains()
 
         case let .rallyWon(team, _, wasSideOut, _, _, _):
             applyPoint(to: team, rotateIfSideOut: wasSideOut)
             settleLiberoPositions()
+            refreshGameCaptains()
 
         case let .scoreOverride(home, away, _):
             guard var set = state.currentSet else { return }
@@ -483,8 +513,8 @@ public final class MatchSession {
             set.scoreWasOverridden = true
             replaceCurrentSet(set)
 
-        case let .substitution(team, playerOut, playerIn, slotIndex):
-            applySubstitution(team: team, playerOut: playerOut, playerIn: playerIn, slotIndex: slotIndex)
+        case let .substitution(team, playerOut, playerIn, slotIndex, newCaptainId):
+            applySubstitution(team: team, playerOut: playerOut, playerIn: playerIn, slotIndex: slotIndex, newCaptainId: newCaptainId)
 
         case let .liberoReplace(team, playerOut, playerIn, slotIndex):
             applyLiberoReplace(team: team, playerOut: playerOut, playerIn: playerIn, slotIndex: slotIndex)
@@ -519,6 +549,7 @@ public final class MatchSession {
                 let wasSideOut = awardedPointTo != set.servingTeam
                 applyPoint(to: awardedPointTo, rotateIfSideOut: wasSideOut)
                 settleLiberoPositions()
+                refreshGameCaptains()
             }
 
         case let .sideChangeAcknowledged(reason):
@@ -569,7 +600,7 @@ public final class MatchSession {
         replaceCurrentSet(set)
     }
 
-    private func applySubstitution(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int) {
+    private func applySubstitution(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int, newCaptainId: UUID?) {
         guard var set = state.currentSet else { return }
         var lineup = set.lineup(for: team)
         lineup.slots[slotIndex] = playerIn
@@ -584,6 +615,70 @@ public final class MatchSession {
         }
         set.setPairs(pairs, for: team)
         replaceCurrentSet(set)
+        refreshGameCaptain(for: team, preferred: newCaptainId ?? playerIn)
+    }
+
+    private func resolvedCaptain(team: TeamSide, playerOut: UUID, playerIn: UUID, requested: UUID?) -> UUID? {
+        guard needsGameCaptainDesignation(team: team, playerOut: playerOut, playerIn: playerIn) else { return nil }
+        return requested ?? playerIn
+    }
+
+    private func captainError(team: TeamSide, playerOut: UUID, playerIn: UUID, captainId: UUID?) -> RuleError? {
+        guard needsGameCaptainDesignation(team: team, playerOut: playerOut, playerIn: playerIn) else { return nil }
+        guard let captainId, let set = state.currentSet else {
+            return .illegalSubstitution("Designate a game captain for the player coming off.")
+        }
+        var onCourt = Set(set.lineup(for: team).slots)
+        onCourt.remove(playerOut)
+        onCourt.insert(playerIn)
+        guard onCourt.contains(captainId) else {
+            return .illegalSubstitution("The game captain must be on court after the substitution.")
+        }
+        if config.player(id: captainId)?.isLibero == true {
+            return .illegalSubstitution("A libero cannot be game captain.")
+        }
+        return nil
+    }
+
+    private func needsGameCaptainDesignation(team: TeamSide, playerOut: UUID, playerIn: UUID) -> Bool {
+        guard let set = state.currentSet else { return false }
+        var onCourt = Set(set.lineup(for: team).slots)
+        onCourt.remove(playerOut)
+        onCourt.insert(playerIn)
+        if let teamCaptain = config.team(team).staff.captainId, onCourt.contains(teamCaptain) {
+            return false
+        }
+        return playerOut == state.captain(for: team)
+    }
+
+    private func refreshGameCaptains() {
+        refreshGameCaptain(for: .home, preferred: nil)
+        refreshGameCaptain(for: .away, preferred: nil)
+    }
+
+    private func refreshGameCaptain(for team: TeamSide, preferred: UUID?) {
+        guard let set = state.currentSet else {
+            state.setCaptain(config.team(team).staff.captainId, for: team)
+            return
+        }
+        let onCourt = set.lineup(for: team).slots
+        if let teamCaptain = config.team(team).staff.captainId,
+           onCourt.contains(teamCaptain),
+           config.player(id: teamCaptain)?.isLibero != true {
+            state.setCaptain(teamCaptain, for: team)
+            return
+        }
+        if let preferred, onCourt.contains(preferred), config.player(id: preferred)?.isLibero != true {
+            state.setCaptain(preferred, for: team)
+            return
+        }
+        if let current = state.captain(for: team),
+           onCourt.contains(current),
+           config.player(id: current)?.isLibero != true {
+            return
+        }
+        let fallback = onCourt.first { config.player(id: $0)?.isLibero != true }
+        state.setCaptain(fallback, for: team)
     }
 
     private func applyLiberoReplace(team: TeamSide, playerOut: UUID, playerIn: UUID, slotIndex: Int) {
@@ -604,6 +699,7 @@ public final class MatchSession {
         libero.lastSwapRallyCount = set.rallyCount
         set.setLibero(libero, for: team)
         replaceCurrentSet(set)
+        refreshGameCaptain(for: team, preferred: nil)
     }
 
     private func replaceCurrentSet(_ set: SetState) {

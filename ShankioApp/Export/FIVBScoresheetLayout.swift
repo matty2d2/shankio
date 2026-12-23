@@ -427,15 +427,36 @@ enum FIVBScoresheetLayout {
         CGRect(x: teamA ? 982 : 1096, y: 796.0, width: 54, height: 22.4)
     }
 
+    /// APPROVAL name rows: 1st 708.39–724.42, 2nd 724.42–740.46, Scorer 740.46–756.49, Assistant 756.49–772.52.
     static func approvalOfficialPoint(_ row: Int) -> CGPoint {
-        let ys: [CGFloat] = [732.4, 748.5, 764.5, 780.5]
+        let ys: [CGFloat] = [716.41, 732.44, 748.48, 764.51]
         return CGPoint(x: 268, y: ys[max(0, min(row, ys.count - 1))])
     }
 
+    static func approvalOfficialSignatureRect(_ row: Int) -> CGRect {
+        let tops: [CGFloat] = [709.4, 725.4, 741.5, 757.5]
+        let y = tops[max(0, min(row, tops.count - 1))]
+        return CGRect(x: 534, y: y, width: 150, height: 14)
+    }
+
+    /// Line-judge rows: 1/2 at 772.52–788.55, 3/4 at 788.55–804.58.
     static func approvalLineJudgePoint(_ index: Int) -> CGPoint {
         let left = index == 0 || index == 2
         let top = index < 2
-        return CGPoint(x: left ? 248 : 492, y: top ? 796.5 : 812.5)
+        return CGPoint(x: left ? 232 : 492, y: top ? 780.54 : 796.57)
+    }
+
+    /// Seven REMARKS rows. The first two sit beside the printed REMARKS label.
+    static var remarksLineRects: [CGRect] {
+        [
+            CGRect(x: 310, y: 593.9, width: 374, height: 9.8),
+            CGRect(x: 310, y: 604.6, width: 374, height: 9.8),
+            CGRect(x: 232, y: 615.3, width: 452, height: 9.8),
+            CGRect(x: 232, y: 626.0, width: 452, height: 9.8),
+            CGRect(x: 232, y: 636.7, width: 452, height: 9.8),
+            CGRect(x: 232, y: 647.4, width: 452, height: 9.8),
+            CGRect(x: 232, y: 658.1, width: 452, height: 9.8)
+        ]
     }
 
     static let pointsAtChange = CGPoint(x: 849, y: 453.6)

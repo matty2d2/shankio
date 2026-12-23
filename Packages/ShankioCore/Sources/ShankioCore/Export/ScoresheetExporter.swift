@@ -40,7 +40,7 @@ public enum ScoresheetExporter {
                 output.append(row(event, setIndex, "rallyWon", team.rawValue, homeScore, awayScore, "Point \(teamName(config, team)); server \(server); \(sideOut)"))
             case let .scoreOverride(home, away, reason):
                 output.append(row(event, setIndex, "scoreOverride", "", home, away, reason))
-            case let .substitution(team, playerOut, playerIn, slotIndex):
+            case let .substitution(team, playerOut, playerIn, slotIndex, _):
                 output.append(row(event, setIndex, "substitution", team.rawValue, homeScore, awayScore, "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"))
             case let .liberoReplace(team, playerOut, playerIn, slotIndex):
                 output.append(row(event, setIndex, "liberoReplace", team.rawValue, homeScore, awayScore, "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"))
@@ -118,7 +118,7 @@ public enum ScoresheetExporter {
 
     private static func teamField(for event: MatchEvent) -> String {
         switch event.payload {
-        case .rallyWon(let team, _, _, _, _, _), .substitution(let team, _, _, _), .liberoReplace(let team, _, _, _),
+        case .rallyWon(let team, _, _, _, _, _), .substitution(let team, _, _, _, _), .liberoReplace(let team, _, _, _),
              .timeout(let team, _, _), .sanction(let team, _, _, _, _, _, _), .setCompleted(let team, _, _),
              .matchCompleted(let team):
             return team.rawValue
@@ -144,7 +144,7 @@ public enum ScoresheetExporter {
             return "Point \(teamName(config, team)); server \(server); sideout false"
         case let .scoreOverride(home, away, reason):
             return "Override \(home)-\(away) \(reason)"
-        case let .substitution(team, playerOut, playerIn, slotIndex):
+        case let .substitution(team, playerOut, playerIn, slotIndex, _):
             return "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1) \(team.rawValue)"
         case let .liberoReplace(_, playerOut, playerIn, slotIndex):
             return "Libero \(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"

@@ -242,6 +242,8 @@ public struct MatchState: Codable, Equatable, Sendable {
     public var nextSetIndex: Int
     public var suggestedFirstServer: TeamSide
     public var suggestedHomeCourtSide: CourtSide
+    public var captainHome: UUID?
+    public var captainAway: UUID?
 
     public init(config: MatchConfig) {
         self.config = config
@@ -254,6 +256,20 @@ public struct MatchState: Codable, Equatable, Sendable {
         self.nextSetIndex = 1
         self.suggestedFirstServer = .home
         self.suggestedHomeCourtSide = config.homeStartsOn
+        self.captainHome = config.home.staff.captainId
+        self.captainAway = config.away.staff.captainId
+    }
+
+    public func captain(for team: TeamSide) -> UUID? {
+        team == .home ? captainHome : captainAway
+    }
+
+    public mutating func setCaptain(_ playerId: UUID?, for team: TeamSide) {
+        if team == .home {
+            captainHome = playerId
+        } else {
+            captainAway = playerId
+        }
     }
 
     public var currentSet: SetState? { sets.last }

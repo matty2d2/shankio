@@ -103,4 +103,52 @@ struct SubstitutionLiberoTests {
         #expect(session.state.currentSet?.liberoHome.onCourtLibero == nil)
         #expect(session.state.currentSet?.lineupHome.zone(of: zone5) == 4)
     }
+
+    @Test func substitutingCaptainDefaultsToIncomingPlayer() {
+        var session = TestSupport.makeSession()
+        var config = session.config
+        let captain = config.home.regularPlayers[0]
+        config.home.staff.captainId = captain.id
+        session = MatchSession(config: config)
+        TestSupport.startDefaultSet(session)
+
+        #expect(session.state.captain(for: .home) == captain.id)
+        let incoming = session.config.home.players.first { $0.jerseyNumber == 7 }!
+        #expect(session.substitute(team: .home, playerOut: captain.id, playerIn: incoming.id).applied)
+        #expect(session.state.captain(for: .home) == incoming.id)
+    }
+
+    @Test func substitutingCaptainCanDesignateAnotherOnCourtPlayer() {
+        var session = TestSupport.makeSession()
+        var config = session.config
+        let captain = config.home.regularPlayers[0]
+        let other = config.home.regularPlayers[1]
+        config.home.staff.captainId = captain.id
+        session = MatchSession(config: config)
+        TestSupport.startDefaultSet(session)
+
+        let incoming = session.config.home.players.first { $0.jerseyNumber == 7 }!
+        #expect(session.substitute(team: .home, playerOut: captain.id, playerIn: incoming.id, newCaptainId: other.id).applied)
+        #expect(session.state.captain(for: .home) == other.id)
+
+        session.undo()
+        #expect(session.state.captain(for: .home) == captain.id)
+    }
+
+    @Test func teamCaptainBecomesGameCaptainWheneverOnCourt() {
+        var session = TestSupport.makeSession()
+        var config = session.config
+        let captain = config.home.regularPlayers[0]
+        let other = config.home.regularPlayers[1]
+        config.home.staff.captainId = captain.id
+        session = MatchSession(config: config)
+        TestSupport.startDefaultSet(session)
+
+        let incoming = session.config.home.players.first { $0.jerseyNumber == 7 }!
+        #expect(session.substitute(team: .home, playerOut: captain.id, playerIn: incoming.id, newCaptainId: other.id).applied)
+        #expect(session.state.captain(for: .home) == other.id)
+
+        #expect(session.substitute(team: .home, playerOut: incoming.id, playerIn: captain.id).applied)
+        #expect(session.state.captain(for: .home) == captain.id)
+    }
 }
