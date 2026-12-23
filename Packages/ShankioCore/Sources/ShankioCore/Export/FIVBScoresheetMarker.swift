@@ -334,11 +334,10 @@ private struct MarkerState {
     mutating func recordSanction(team: TeamSide, card: CardType, target: SanctionTarget, session: MatchSession) {
         let set = session.state.currentSet ?? session.state.sets.last
         let mark: String
-        switch target {
-        case .player(let id):
+        if case .player(let id) = target {
             mark = "\(config.player(id: id)?.jerseyNumber ?? 0)"
-        case .bench:
-            mark = "C"
+        } else {
+            mark = target.scoresheetMark ?? "C"
         }
         let column: FIVBSanctionColumn
         switch card {

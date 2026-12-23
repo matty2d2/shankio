@@ -105,6 +105,27 @@ struct FIVBScoresheetMarkerTests {
         #expect(sheet.marks.contains(.cancelPoint(set: 1, team: .home, point: 1, afterChange: false)))
     }
 
+    @Test func staffAndDelaySanctionsUseScoresheetAbbreviations() throws {
+        let session = TestSupport.makeSession()
+        TestSupport.startDefaultSet(session, firstServer: .home)
+        #expect(session.issueSanction(team: .away, card: .yellow, target: .assistantCoach1).applied)
+        #expect(session.issueSanction(team: .home, card: .yellow, target: .delay).applied)
+
+        let sheet = try FIVBScoresheetMarker.marks(from: ScoresheetExporter.csv(config: session.config, events: session.events))
+        #expect(sheet.marks.contains { mark in
+            if case let .sanction(_, markText, column, team, _, _) = mark {
+                return markText == "AC1" && column == .warning && team == .away
+            }
+            return false
+        })
+        #expect(sheet.marks.contains { mark in
+            if case let .sanction(_, markText, column, team, _, _) = mark {
+                return markText == "D" && column == .warning && team == .home
+            }
+            return false
+        })
+    }
+
     @Test func oldRallyEventsWithoutScoresStillDecode() throws {
         let json = """
         {"rallyWon":{"team":"away","wasSideOut":true}}

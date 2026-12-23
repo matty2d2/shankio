@@ -1,18 +1,22 @@
 import SwiftUI
+import UIKit
 import ShankioCore
 
 struct SubstitutionSheet: View {
     @Bindable var controller: MatchController
     var initialTeam: TeamSide = .home
+    var initialPlayerOut: UUID? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var team: TeamSide
     @State private var playerOut: UUID?
     @State private var playerIn: UUID?
 
-    init(controller: MatchController, initialTeam: TeamSide = .home) {
+    init(controller: MatchController, initialTeam: TeamSide = .home, initialPlayerOut: UUID? = nil) {
         self.controller = controller
         self.initialTeam = initialTeam
+        self.initialPlayerOut = initialPlayerOut
         _team = State(initialValue: initialTeam)
+        _playerOut = State(initialValue: initialPlayerOut)
     }
 
     var body: some View {
@@ -263,8 +267,16 @@ struct SanctionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var team: TeamSide = .home
     @State private var card: CardType = .yellow
+    @State private var isPlayer = true
     @State private var playerId: UUID?
-    @State private var bench = false
+    @State private var otherTarget: NonPlayerSanction?
+
+    private var canLog: Bool {
+        if isPlayer {
+            return playerId != nil
+        }
+        return otherTarget != nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -278,30 +290,46 @@ struct SanctionSheet: View {
                         Text(card.rawValue.capitalized).tag(card)
                     }
                 }
-                Toggle("Bench / staff", isOn: $bench)
-                if !bench, let config = controller.config {
+                Toggle("Player", isOn: $isPlayer)
+                if isPlayer, let config = controller.config {
                     Picker("Player", selection: $playerId) {
                         Text("Select").tag(Optional<UUID>.none)
                         ForEach(config.team(team).players) { player in
                             Text(player.shortLabel).tag(Optional(player.id))
                         }
                     }
-                }
-            }
-            .navigationTitle("Sanction")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Log") {
-                        let target: SanctionTarget = bench ? .bench : .player(playerId ?? UUID())
-                        if bench || playerId != nil {
-                            controller.sanction(team: team, card: card, target: target)
-                            dismiss()
+                } else if !isPlayer {
+                    Picker("Recipient", selection: $otherTarget) {
+                        Text("Select").tag(Optional<NonPlayerSanction>.none)
+                        ForEach(NonPlayerSanction.allCases) { option in
+                            Text(option.title).tag(Optional(option))
                         }
                     }
                 }
             }
+            .navigationTitle("Sanction")
+            .onChange(of: team) { _, _ in
+                playerId = nil
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Log") {
+                        guard let target = selectedTarget else { return }
+                        controller.sanction(team: team, card: card, target: target)
+                        dismiss()
+                    }
+                    .disabled(!canLog)
+                }
+            }
         }
+    }
+
+    private var selectedTarget: SanctionTarget? {
+        if isPlayer, let playerId {
+            return .player(playerId)
+        }
+        return otherTarget?.sanctionTarget
     }
 }
 
@@ -309,19 +337,19 @@ struct MatchLogView: View {
     @Bindable var controller: MatchController
     @Environment(\.dismiss) private var dismiss
     @State private var filter = "All"
+    @State private var pendingDelete: ScoresheetRow?
 
     var body: some View {
         let rows = controller.session.map { ScoresheetExporter.rows(config: $0.config, events: $0.events) } ?? []
         let filtered = Array(rows.filter { filter == "All" || $0.eventType == filter }.reversed())
-        List(filtered.indices, id: \.self) { index in
-            let row = filtered[index]
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Set \(row.setIndex) · \(row.eventType)")
-                    .font(.headline)
-                Text("\(row.homeScore)–\(row.awayScore)  \(row.detail)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+        List(filtered) { row in
+            MatchLogRow(
+                row: row,
+                allowsClickToDelete: allowsClickToDelete,
+                onRequestDelete: { pendingDelete = row },
+                onDelete: { controller.deleteLogEvent(row.id) }
+            )
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
         }
         .navigationTitle("Match log")
         .toolbar {
@@ -337,6 +365,115 @@ struct MatchLogView: View {
                     Button("Cards") { filter = "sanction" }
                 }
             }
+        }
+        .confirmationDialog(
+            "Delete this log entry?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let pendingDelete {
+                    controller.deleteLogEvent(pendingDelete.id)
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDelete = nil
+            }
+        } message: {
+            if let pendingDelete {
+                Text("Set \(pendingDelete.setIndex) · \(pendingDelete.detail)")
+            }
+        }
+    }
+
+    private var allowsClickToDelete: Bool {
+        if ProcessInfo.processInfo.isiOSAppOnMac { return true }
+        if UIDevice.current.userInterfaceIdiom == .mac { return true }
+        #if targetEnvironment(macCatalyst) || targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
+private struct MatchLogRow: View {
+    let row: ScoresheetRow
+    var allowsClickToDelete: Bool
+    var onRequestDelete: () -> Void
+    var onDelete: () -> Void
+
+    @State private var offset: CGFloat = 0
+    @State private var dragStart: CGFloat = 0
+    private let actionWidth: CGFloat = 64
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if row.isDeletable {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: actionWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(Color.red)
+                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .opacity(offset < 0 ? 1 : 0)
+            }
+
+            rowContent
+                .offset(x: offset)
+                .gesture(swipeGesture, including: row.isDeletable ? .all : .none)
+        }
+        .clipped()
+    }
+
+    private var rowContent: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Set \(row.setIndex) · \(row.eventType)")
+                .font(.headline)
+            Text("\(row.homeScore)–\(row.awayScore)  \(row.detail)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if offset < 0 {
+                closeSwipe()
+            } else if row.isDeletable && allowsClickToDelete {
+                onRequestDelete()
+            }
+        }
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                offset = min(0, max(-actionWidth, dragStart + value.translation.width))
+            }
+            .onEnded { value in
+                let shouldOpen = offset < -actionWidth / 2 || value.predictedEndTranslation.width < -actionWidth
+                withAnimation(.easeOut(duration: 0.15)) {
+                    offset = shouldOpen ? -actionWidth : 0
+                    dragStart = offset
+                }
+            }
+    }
+
+    private func closeSwipe() {
+        withAnimation(.easeOut(duration: 0.15)) {
+            offset = 0
+            dragStart = 0
         }
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 
-public struct ScoresheetRow: Equatable, Sendable {
+public struct ScoresheetRow: Equatable, Sendable, Identifiable {
+    public var id: UUID
     public var timestamp: Date
     public var setIndex: Int
     public var eventType: String
@@ -8,6 +9,10 @@ public struct ScoresheetRow: Equatable, Sendable {
     public var homeScore: Int
     public var awayScore: Int
     public var detail: String
+
+    public var isDeletable: Bool {
+        eventType == "substitution" || eventType == "timeout" || eventType == "sanction"
+    }
 }
 
 public enum ScoresheetExporter {
@@ -42,11 +47,7 @@ public enum ScoresheetExporter {
             case let .timeout(team, requestingScore, opponentScore):
                 output.append(row(event, setIndex, "timeout", team.rawValue, homeScore, awayScore, "\(requestingScore):\(opponentScore)"))
             case let .sanction(team, card, target, awarded, _, _, _):
-                let targetLabel: String
-                switch target {
-                case .bench: targetLabel = "bench"
-                case .player(let id): targetLabel = label(config, id)
-                }
+                let targetLabel = sanctionTargetLabel(target, config: config)
                 let award = awarded.map { " point to \(teamName(config, $0))" } ?? ""
                 output.append(row(event, setIndex, "sanction", team.rawValue, homeScore, awayScore, "\(card.rawValue) \(targetLabel)\(award)"))
             case let .sideChangeAcknowledged(reason):
@@ -150,11 +151,7 @@ public enum ScoresheetExporter {
         case let .timeout(_, requestingScore, opponentScore):
             return "\(requestingScore):\(opponentScore)"
         case let .sanction(_, card, target, awarded, _, _, sideOutScore):
-            let targetLabel: String
-            switch target {
-            case .bench: targetLabel = "bench"
-            case .player(let id): targetLabel = label(config, id)
-            }
+            let targetLabel = sanctionTargetLabel(target, config: config)
             let award = awarded.map { " point to \(teamName(config, $0))" } ?? ""
             let sideOut = sideOutScore.map { " sideout score \($0)" } ?? ""
             return "\(card.rawValue) \(targetLabel)\(award)\(sideOut)"
@@ -210,6 +207,7 @@ public enum ScoresheetExporter {
         _ detail: String
     ) -> ScoresheetRow {
         ScoresheetRow(
+            id: event.id,
             timestamp: event.timestamp,
             setIndex: setIndex,
             eventType: type,
@@ -226,6 +224,16 @@ public enum ScoresheetExporter {
 
     private static func label(_ config: MatchConfig, _ id: UUID) -> String {
         config.player(id: id)?.shortLabel ?? id.uuidString
+    }
+
+    private static func sanctionTargetLabel(_ target: SanctionTarget, config: MatchConfig) -> String {
+        if case .player(let id) = target {
+            return label(config, id)
+        }
+        if case .bench = target {
+            return "bench"
+        }
+        return target.staffTitle ?? "staff"
     }
 }
 

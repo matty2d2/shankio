@@ -18,6 +18,7 @@ public enum RuleError: Equatable, Sendable, Hashable, Error {
     case illegalSanction(String)
     case nothingToUndo
     case invalidScoreOverride
+    case eventNotDeletable(String)
 }
 
 public struct ApplyResult: Equatable, Sendable {

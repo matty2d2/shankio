@@ -48,6 +48,7 @@ struct CourtsideMatchView: View {
         } message: {
             Text(controller.banner ?? "The serving player does not match the rotation.")
         }
+        .matchToast(controller.toast)
     }
 
     @ViewBuilder
@@ -188,8 +189,7 @@ struct CourtsideMatchView: View {
                     .font(.title.bold())
                     .frame(maxWidth: .infinity, minHeight: 84)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(ShankioTheme.color(hex: session.config.home.colorHex))
+            .buttonStyle(PointAwardButtonStyle(color: ShankioTheme.color(hex: session.config.home.colorHex)))
 
             Button {
                 controller.awardPoint(to: .away)
@@ -198,8 +198,7 @@ struct CourtsideMatchView: View {
                     .font(.title.bold())
                     .frame(maxWidth: .infinity, minHeight: 84)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(ShankioTheme.color(hex: session.config.away.colorHex))
+            .buttonStyle(PointAwardButtonStyle(color: ShankioTheme.color(hex: session.config.away.colorHex)))
         }
     }
 

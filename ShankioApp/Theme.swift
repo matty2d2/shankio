@@ -36,3 +36,15 @@ extension View {
         modifier(ShankioBackground())
     }
 }
+
+struct PointAwardButtonStyle: ButtonStyle {
+    var color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                color.opacity(configuration.isPressed ? 0.82 : 1),
+                in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+            )
+    }
+}

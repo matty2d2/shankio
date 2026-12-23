@@ -8,6 +8,7 @@ struct CourtDiagramView: View {
     let liberoId: UUID?
     var compact: Bool = false
     var showsJersey: Bool = false
+    var onPlayerTap: ((UUID) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 8) {
@@ -52,7 +53,7 @@ struct CourtDiagramView: View {
         let player = team.player(id: playerId)
         let isServer = serving && zone == 1
         let isLibero = playerId == liberoId || player?.isLibero == true
-        return VStack(spacing: 4) {
+        let cell = VStack(spacing: 4) {
             Text(CourtZone.roman(zone))
                 .font(.caption.weight(.bold))
                 .foregroundStyle(ShankioTheme.textSecondary)
@@ -81,5 +82,19 @@ struct CourtDiagramView: View {
                 .stroke(isServer ? ShankioTheme.amber : Color.clear, lineWidth: 2)
         )
         .accessibilityLabel("Zone \(CourtZone.roman(zone)), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")")
+
+        return Group {
+            if let onPlayerTap, !isLibero {
+                Button {
+                    onPlayerTap(playerId)
+                } label: {
+                    cell
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens substitution for this player")
+            } else {
+                cell
+            }
+        }
     }
 }

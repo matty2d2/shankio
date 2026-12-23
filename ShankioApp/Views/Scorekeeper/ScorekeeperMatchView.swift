@@ -65,7 +65,8 @@ struct ScorekeeperMatchView: View {
         }
         .sheet(item: $sheet) { item in
             switch item {
-            case .sub(let team): SubstitutionSheet(controller: controller, initialTeam: team)
+            case .sub(let team, let playerOut):
+                SubstitutionSheet(controller: controller, initialTeam: team, initialPlayerOut: playerOut)
             case .sanction: SanctionSheet(controller: controller)
             case .log:
                 NavigationStack { MatchLogView(controller: controller) }
@@ -83,6 +84,7 @@ struct ScorekeeperMatchView: View {
         } message: {
             Text(controller.banner ?? "Wrong server")
         }
+        .matchToast(controller.toast)
     }
 
     private func live(_ session: MatchSession) -> some View {
@@ -214,7 +216,7 @@ struct ScorekeeperMatchView: View {
                     .disabled(timeoutsUsed >= timeoutsAllowed)
 
                     Button {
-                        sheet = .sub(side)
+                        sheet = .sub(side, nil)
                     } label: {
                         Label("Sub \(subsUsed)/\(subsAllowed)", systemImage: "arrow.up.arrow.down")
                             .font(.subheadline.weight(.semibold))
@@ -244,8 +246,7 @@ struct ScorekeeperMatchView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(ShankioTheme.color(hex: color))
+        .buttonStyle(PointAwardButtonStyle(color: ShankioTheme.color(hex: color)))
         .accessibilityLabel("Award point to \(name), score \(score), sets \(sets)")
     }
 
@@ -279,15 +280,27 @@ struct ScorekeeperMatchView: View {
                 lineup: set.lineup(for: leftTeam),
                 serving: set.servingTeam == leftTeam,
                 liberoId: set.libero(for: leftTeam).onCourtLibero,
-                showsJersey: true
+                showsJersey: true,
+                onPlayerTap: substitutionTap(session: session, set: set, team: leftTeam)
             )
             CourtDiagramView(
                 team: session.config.team(rightTeam),
                 lineup: set.lineup(for: rightTeam),
                 serving: set.servingTeam == rightTeam,
                 liberoId: set.libero(for: rightTeam).onCourtLibero,
-                showsJersey: true
+                showsJersey: true,
+                onPlayerTap: substitutionTap(session: session, set: set, team: rightTeam)
             )
+        }
+    }
+
+    private func substitutionTap(session: MatchSession, set: SetState, team: TeamSide) -> ((UUID) -> Void)? {
+        let allowed = session.config.preset.substitutionsPerSet
+        guard session.state.phase == .inPlay, allowed > 0, set.subsUsed(for: team) < allowed else {
+            return nil
+        }
+        return { playerId in
+            sheet = .sub(team, playerId)
         }
     }
 
@@ -321,13 +334,14 @@ struct ScorekeeperMatchView: View {
 }
 
 private enum ScorekeeperSheet: Identifiable {
-    case sub(TeamSide)
+    case sub(TeamSide, UUID?)
     case sanction
     case log
 
     var id: String {
         switch self {
-        case .sub(let team): return "sub-\(team.rawValue)"
+        case .sub(let team, let playerOut):
+            return "sub-\(team.rawValue)-\(playerOut?.uuidString ?? "none")"
         case .sanction: return "sanction"
         case .log: return "log"
         }

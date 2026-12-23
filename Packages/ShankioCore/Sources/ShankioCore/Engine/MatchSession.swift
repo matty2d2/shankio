@@ -265,6 +265,28 @@ public final class MatchSession {
         return .success()
     }
 
+    @discardableResult
+    public func deleteCorrectableEvent(id: UUID) -> ApplyResult {
+        guard let event = events.first(where: { $0.id == id }) else {
+            return .blocked(errors: [.eventNotDeletable("That log entry is no longer available.")])
+        }
+        switch event.payload {
+        case .timeout, .substitution, .sanction:
+            break
+        default:
+            return .blocked(errors: [.eventNotDeletable("Only substitutions, timeouts, and sanctions can be deleted.")])
+        }
+
+        let snapshot = events
+        let remaining = events.filter { $0.id != id }
+        replayRebuildingDerived(remaining)
+        if state.sets.dropLast().contains(where: { !$0.isComplete }) {
+            replay(snapshot)
+            return .blocked(errors: [.eventNotDeletable("That entry cannot be deleted without changing a completed set.")])
+        }
+        return .success()
+    }
+
     public func rebuild(from events: [MatchEvent]) {
         replay(events)
     }
@@ -368,6 +390,52 @@ public final class MatchSession {
             events = [MatchEvent(payload: .matchConfigured)]
         }
         restorePendingPrompts()
+    }
+
+    private func replayRebuildingDerived(_ source: [MatchEvent]) {
+        events = []
+        state = MatchState(config: config)
+        let toReplay = source.filter { !isDerived($0) }
+        let eventsToReplay = toReplay.isEmpty ? [MatchEvent(payload: .matchConfigured)] : toReplay
+        for event in eventsToReplay {
+            events.append(event)
+            apply(event)
+            if shouldRebuildCompletion(after: event) {
+                appendCompletionIfNeeded(timestamp: event.timestamp)
+            }
+        }
+        if events.isEmpty {
+            events = [MatchEvent(payload: .matchConfigured)]
+        }
+        restorePendingPrompts()
+    }
+
+    private func shouldRebuildCompletion(after event: MatchEvent) -> Bool {
+        switch event.payload {
+        case .rallyWon, .scoreOverride:
+            return true
+        case .sanction(_, let card, _, _, _, _, _):
+            return card == .red
+        default:
+            return false
+        }
+    }
+
+    private func appendCompletionIfNeeded(timestamp: Date) {
+        guard let set = state.currentSet, !set.isComplete else { return }
+        let target = RulesEngine.pointTarget(preset: config.preset, setIndex: set.index)
+        guard let winner = RulesEngine.isSetWon(home: set.scoreHome, away: set.scoreAway, target: target) else { return }
+        appendAndApply(
+            MatchEvent(
+                timestamp: timestamp,
+                payload: .setCompleted(winner: winner, homeScore: set.scoreHome, awayScore: set.scoreAway)
+            )
+        )
+        if let matchWinner = state.winner {
+            appendAndApply(MatchEvent(timestamp: timestamp, payload: .matchCompleted(winner: matchWinner)))
+        } else {
+            state.pendingSideChange = RulesEngine.betweenSetsPrompt()
+        }
     }
 
     private func restorePendingPrompts() {

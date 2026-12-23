@@ -31,11 +31,13 @@ final class MatchController {
     var session: MatchSession?
     var lastResult: ApplyResult?
     var banner: String?
+    var toast: String?
     var pendingServerConfirmation: TeamSide?
     var confirmedServer: UUID?
 
     private var modelContext: ModelContext?
     private var savedMatch: SavedMatch?
+    private var toastDismissTask: Task<Void, Never>?
     private let mirror: ScoreboardMirroring = NoOpScoreboardMirror()
 
     var state: MatchState? { session?.state }
@@ -135,13 +137,31 @@ final class MatchController {
 
     func undo() {
         guard let session else { return }
+        let undone = lastUndoableEvent(in: session)
         lastResult = session.undo()
         handle(lastResult)
+        if lastResult?.applied == true, let undone {
+            let detail = actionDescription(undone.payload, config: session.config)
+            showToast("Undid \(detail.prefix(1).lowercased())\(detail.dropFirst())")
+        }
+    }
+
+    func deleteLogEvent(_ id: UUID) {
+        guard let session else { return }
+        let deleted = session.events.first { $0.id == id }
+        lastResult = session.deleteCorrectableEvent(id: id)
+        handle(lastResult)
+        if lastResult?.applied == true, let deleted {
+            let detail = actionDescription(deleted.payload, config: session.config)
+            showToast("Deleted \(detail.prefix(1).lowercased())\(detail.dropFirst())")
+        }
     }
 
     func substitute(team: TeamSide, playerOut: UUID, playerIn: UUID) {
         guard let session else { return }
-        handle(session.substitute(team: team, playerOut: playerOut, playerIn: playerIn))
+        let result = session.substitute(team: team, playerOut: playerOut, playerIn: playerIn)
+        handle(result)
+        toastIfApplied(result, session: session)
     }
 
     func liberoReplace(team: TeamSide, playerOut: UUID, playerIn: UUID) {
@@ -151,12 +171,16 @@ final class MatchController {
 
     func timeout(_ team: TeamSide) {
         guard let session else { return }
-        handle(session.callTimeout(team: team))
+        let result = session.callTimeout(team: team)
+        handle(result)
+        toastIfApplied(result, session: session)
     }
 
     func sanction(team: TeamSide, card: CardType, target: SanctionTarget) {
         guard let session else { return }
-        handle(session.issueSanction(team: team, card: card, target: target))
+        let result = session.issueSanction(team: team, card: card, target: target)
+        handle(result)
+        toastIfApplied(result, session: session)
     }
 
     func acknowledgeSideChange() {
@@ -244,6 +268,69 @@ final class MatchController {
         }
     }
 
+    private func toastIfApplied(_ result: ApplyResult, session: MatchSession) {
+        guard result.applied, let event = lastUndoableEvent(in: session) else { return }
+        showToast(actionDescription(event.payload, config: session.config))
+    }
+
+    private func showToast(_ message: String) {
+        toast = message
+        toastDismissTask?.cancel()
+        toastDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            toast = nil
+        }
+    }
+
+    private func lastUndoableEvent(in session: MatchSession) -> MatchEvent? {
+        session.events.reversed().first { event in
+            switch event.payload {
+            case .matchConfigured, .setCompleted, .matchCompleted:
+                return false
+            default:
+                return true
+            }
+        }
+    }
+
+    private func actionDescription(_ payload: MatchEvent.Payload, config: MatchConfig) -> String {
+        switch payload {
+        case let .timeout(team, requestingScore, opponentScore):
+            return "Timeout for \(config.team(team).name) at \(requestingScore):\(opponentScore)"
+        case let .substitution(team, playerOut, playerIn, _):
+            let outgoing = config.player(id: playerOut)?.shortLabel ?? "player"
+            let incoming = config.player(id: playerIn)?.shortLabel ?? "player"
+            return "Substitution for \(config.team(team).name): \(outgoing) off, \(incoming) on"
+        case let .sanction(team, card, target, awarded, _, _, _):
+            let targetLabel: String
+            if case .player(let id) = target {
+                targetLabel = config.player(id: id)?.shortLabel ?? "player"
+            } else {
+                targetLabel = target.staffTitle ?? "staff"
+            }
+            var text = "\(card.rawValue.capitalized) card for \(config.team(team).name) · \(targetLabel)"
+            if let awarded {
+                text += " · point to \(config.team(awarded).name)"
+            }
+            return text
+        case let .rallyWon(team, _, _, homeScore, awayScore, _):
+            return "Point for \(config.team(team).name) (\(homeScore)–\(awayScore))"
+        case let .liberoReplace(team, playerOut, playerIn, _):
+            let outgoing = config.player(id: playerOut)?.shortLabel ?? "player"
+            let incoming = config.player(id: playerIn)?.shortLabel ?? "player"
+            return "Libero change for \(config.team(team).name): \(outgoing) → \(incoming)"
+        case let .setStarted(setIndex, _, _, _, _):
+            return "Start of set \(setIndex)"
+        case let .sideChangeAcknowledged(reason):
+            return "Side change (\(reason.rawValue))"
+        case let .scoreOverride(home, away, _):
+            return "Score override \(home)–\(away)"
+        case .matchConfigured, .setCompleted, .matchCompleted:
+            return "Last action"
+        }
+    }
+
     private func errorText(_ error: RuleError) -> String {
         switch error {
         case .matchComplete: return "The match is complete."
@@ -257,6 +344,7 @@ final class MatchController {
         case .illegalSanction(let message): return message
         case .nothingToUndo: return "Nothing to undo."
         case .invalidScoreOverride: return "Scores must be zero or higher."
+        case .eventNotDeletable(let message): return message
         }
     }
 }
