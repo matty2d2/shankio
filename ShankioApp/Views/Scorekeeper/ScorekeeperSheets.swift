@@ -307,6 +307,7 @@ struct SanctionSheet: View {
 
 struct MatchLogView: View {
     @Bindable var controller: MatchController
+    @Environment(\.dismiss) private var dismiss
     @State private var filter = "All"
 
     var body: some View {
@@ -324,12 +325,17 @@ struct MatchLogView: View {
         }
         .navigationTitle("Match log")
         .toolbar {
-            Menu(filter) {
-                Button("All") { filter = "All" }
-                Button("Points") { filter = "rallyWon" }
-                Button("Subs") { filter = "substitution" }
-                Button("Timeouts") { filter = "timeout" }
-                Button("Cards") { filter = "sanction" }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { dismiss() }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu(filter) {
+                    Button("All") { filter = "All" }
+                    Button("Points") { filter = "rallyWon" }
+                    Button("Subs") { filter = "substitution" }
+                    Button("Timeouts") { filter = "timeout" }
+                    Button("Cards") { filter = "sanction" }
+                }
             }
         }
     }

@@ -189,25 +189,19 @@ struct ScorekeeperMatchView: View {
         alignment: HorizontalAlignment
     ) -> some View {
         VStack(alignment: alignment, spacing: 8) {
-            Text(name)
-                .font(.headline)
-                .lineLimit(1)
-            Text("\(score)")
-                .font(.system(size: 56, weight: .bold, design: .rounded))
-            Text("Sets \(sets)")
-                .font(.subheadline)
-                .foregroundStyle(ShankioTheme.textSecondary)
             if showActions {
-                Button {
-                    controller.awardPoint(to: side)
-                } label: {
-                    Label("Point \(name)", systemImage: "plus")
-                        .font(.headline.bold())
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ShankioTheme.color(hex: color))
-
+                pointButton(
+                    name: name,
+                    score: score,
+                    sets: sets,
+                    color: color,
+                    side: side,
+                    alignment: alignment
+                )
+            } else {
+                scoreSummary(name: name, score: score, sets: sets, alignment: alignment, onButton: false)
+            }
+            if showActions {
                 HStack(spacing: 8) {
                     Button {
                         controller.timeout(side)
@@ -231,6 +225,48 @@ struct ScorekeeperMatchView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func pointButton(
+        name: String,
+        score: Int,
+        sets: Int,
+        color: String,
+        side: TeamSide,
+        alignment: HorizontalAlignment
+    ) -> some View {
+        Button {
+            controller.awardPoint(to: side)
+        } label: {
+            scoreSummary(name: name, score: score, sets: sets, alignment: alignment, onButton: true)
+                .frame(maxWidth: .infinity, minHeight: 96, alignment: alignment == .leading ? .leading : .trailing)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(ShankioTheme.color(hex: color))
+        .accessibilityLabel("Award point to \(name), score \(score), sets \(sets)")
+    }
+
+    private func scoreSummary(
+        name: String,
+        score: Int,
+        sets: Int,
+        alignment: HorizontalAlignment,
+        onButton: Bool
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
+            Text(name)
+                .font(.headline)
+                .lineLimit(1)
+            Text("\(score)")
+                .font(.system(size: 56, weight: .bold, design: .rounded))
+            Text("Sets \(sets)")
+                .font(.subheadline)
+                .foregroundStyle(onButton ? Color.white.opacity(0.86) : ShankioTheme.textSecondary)
+        }
+        .foregroundStyle(onButton ? Color.white : Color.primary)
         .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
     }
 
