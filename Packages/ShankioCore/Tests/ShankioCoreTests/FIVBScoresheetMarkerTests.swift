@@ -32,6 +32,14 @@ struct FIVBScoresheetMarkerTests {
         #expect(sheet.marks.contains(.slashPoint(set: 1, team: .home, point: 1, afterChange: false)))
         #expect(sheet.marks.contains(.slashPoint(set: 1, team: .home, point: 4, afterChange: false)))
         #expect(sheet.marks.contains(.serviceScore(set: 1, team: .home, column: 0, round: 1, score: 4, circled: false, afterChange: false)))
+        #expect(session.events.contains { event in
+            if case let .rallyWon(_, _, wasSideOut, homeScore, awayScore, sideOutScore) = event.payload {
+                return wasSideOut && homeScore == 4 && awayScore == 1 && sideOutScore == 4
+            }
+            return false
+        })
+        #expect(csv.contains("sideout score 4"))
+        #expect(csv.contains("sideOutScore"))
         #expect(sheet.marks.contains(.cancelService(set: 1, team: .away, column: 0, round: 1, afterChange: false)))
         #expect(sheet.marks.contains(.tickService(set: 1, team: .away, column: 1, round: 1, afterChange: false)))
         #expect(sheet.marks.contains(.slashPoint(set: 1, team: .away, point: 1, afterChange: false)))
@@ -97,6 +105,22 @@ struct FIVBScoresheetMarkerTests {
         #expect(sheet.marks.contains(.cancelPoint(set: 1, team: .home, point: 1, afterChange: false)))
     }
 
+    @Test func oldRallyEventsWithoutScoresStillDecode() throws {
+        let json = """
+        {"rallyWon":{"team":"away","wasSideOut":true}}
+        """
+        let payload = try JSONDecoder().decode(MatchEvent.Payload.self, from: Data(json.utf8))
+        guard case let .rallyWon(team, _, wasSideOut, home, away, sideOutScore) = payload else {
+            Issue.record("Expected rallyWon payload")
+            return
+        }
+        #expect(team == .away)
+        #expect(wasSideOut)
+        #expect(home == 0)
+        #expect(away == 0)
+        #expect(sideOutScore == nil)
+    }
+
     @Test func setTwoPlacesTeamAOnTheRight() throws {
         let session = TestSupport.makeSession()
         TestSupport.startDefaultSet(session, firstServer: .home)
@@ -106,5 +130,16 @@ struct FIVBScoresheetMarkerTests {
 
         let sheet = try FIVBScoresheetMarker.marks(from: ScoresheetExporter.csv(config: session.config, events: session.events))
         #expect(sheet.marks.contains(.teamOnSide(set: 2, left: .away, afterChange: false)))
+        #expect(sheet.texts.contains(FIVBAnchoredText(anchor: .teamAName, value: "HOM", setIndex: nil)))
+        #expect(sheet.texts.contains(FIVBAnchoredText(anchor: .teamBName, value: "AWY", setIndex: nil)))
+    }
+
+    @Test func oldTeamJSONWithoutCodeStillDecodes() throws {
+        let json = """
+        {"id":"00000000-0000-0000-0000-000000000001","name":"Home","colorHex":"3B82F6","players":[]}
+        """
+        let team = try JSONDecoder().decode(Team.self, from: Data(json.utf8))
+        #expect(team.code == "HOM")
+        #expect(team.scoresheetCode == "HOM")
     }
 }

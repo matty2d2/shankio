@@ -7,18 +7,22 @@ struct CourtDiagramView: View {
     let serving: Bool
     let liberoId: UUID?
     var compact: Bool = false
+    var showsJersey: Bool = false
 
     var body: some View {
         VStack(spacing: 8) {
-            Text(team.name)
-                .font(compact ? .headline : .title3.weight(.semibold))
-            if serving {
-                Text("SERVING")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(ShankioTheme.amber, in: Capsule())
-                    .foregroundStyle(.black)
+            HStack(spacing: 8) {
+                Text(team.name)
+                    .font(compact ? .headline : .title3.weight(.semibold))
+                    .lineLimit(1)
+                if serving {
+                    Text("SERVING")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(ShankioTheme.amber, in: Capsule())
+                        .foregroundStyle(.black)
+                }
             }
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
@@ -48,24 +52,34 @@ struct CourtDiagramView: View {
         let player = team.player(id: playerId)
         let isServer = serving && zone == 1
         let isLibero = playerId == liberoId || player?.isLibero == true
-        return VStack(spacing: 2) {
-            Text("Z\(zone)")
-                .font(.caption2)
+        return VStack(spacing: 4) {
+            Text(CourtZone.roman(zone))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(ShankioTheme.textSecondary)
-            Text(player.map { "\($0.jerseyNumber)" } ?? "–")
-                .font(compact ? .title3.bold() : .title.bold())
+            if showsJersey {
+                LineupJerseyView(
+                    jerseyNumber: player?.jerseyNumber,
+                    name: player?.displayName ?? "",
+                    highlighted: isServer,
+                    width: compact ? 58 : 72,
+                    height: compact ? 58 : 72
+                )
+            } else {
+                Text(player.map { "\($0.jerseyNumber)" } ?? "–")
+                    .font(compact ? .title3.bold() : .title.bold())
+            }
             if isLibero {
                 Text("L")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(ShankioTheme.amber)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: compact ? 56 : 72)
+        .frame(maxWidth: .infinity, minHeight: showsJersey ? (compact ? 96 : 112) : (compact ? 56 : 72))
         .background(isServer ? ShankioTheme.amber.opacity(0.25) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isServer ? ShankioTheme.amber : Color.clear, lineWidth: 2)
         )
-        .accessibilityLabel("Zone \(zone), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")")
+        .accessibilityLabel("Zone \(CourtZone.roman(zone)), number \(player?.jerseyNumber ?? 0)\(isServer ? ", serving" : "")")
     }
 }

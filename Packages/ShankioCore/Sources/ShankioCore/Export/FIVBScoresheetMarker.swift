@@ -100,14 +100,14 @@ private struct MarkerState {
         self.config = config
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
-        formatter.dateFormat = "dd/MM/yyyy"
+        formatter.dateFormat = "dd/MM/yy"
         texts.append(FIVBAnchoredText(anchor: .date, value: formatter.string(from: config.createdAt), setIndex: nil))
         formatter.dateFormat = "HH:mm"
         texts.append(FIVBAnchoredText(anchor: .time, value: formatter.string(from: config.createdAt), setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .teamAName, value: config.home.name, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .teamBName, value: config.away.name, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .resultsTeamA, value: config.home.name, setIndex: nil))
-        texts.append(FIVBAnchoredText(anchor: .resultsTeamB, value: config.away.name, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .teamAName, value: config.home.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .teamBName, value: config.away.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .resultsTeamA, value: config.home.scoresheetCode, setIndex: nil))
+        texts.append(FIVBAnchoredText(anchor: .resultsTeamB, value: config.away.scoresheetCode, setIndex: nil))
     }
 
     mutating func apply(event: MatchEvent, session: MatchSession) {
@@ -123,12 +123,28 @@ private struct MarkerState {
                 homeOnLeft: homeCourtSide == .left,
                 timestamp: event.timestamp
             )
-        case let .rallyWon(team, _, _):
-            recordPoint(winner: team, circled: false, session: session)
-        case let .sanction(team, card, target, awarded):
+        case let .rallyWon(team, _, wasSideOut, homeScore, awayScore, sideOutScore):
+            recordPoint(
+                winner: team,
+                circled: false,
+                wasSideOut: wasSideOut,
+                homeScore: homeScore,
+                awayScore: awayScore,
+                sideOutScore: sideOutScore,
+                session: session
+            )
+        case let .sanction(team, card, target, awarded, homeScore, awayScore, sideOutScore):
             recordSanction(team: team, card: card, target: target, session: session)
             if card == .red, let awarded {
-                recordPoint(winner: awarded, circled: true, session: session)
+                recordPoint(
+                    winner: awarded,
+                    circled: true,
+                    wasSideOut: sideOutScore != nil || awarded != (setState?.serving ?? awarded),
+                    homeScore: homeScore,
+                    awayScore: awayScore,
+                    sideOutScore: sideOutScore,
+                    session: session
+                )
             }
         case let .timeout(team, requesting, opponent):
             recordTimeout(team: team, requesting: requesting, opponent: opponent)
@@ -187,10 +203,23 @@ private struct MarkerState {
         setState = state
     }
 
-    mutating func recordPoint(winner: TeamSide, circled: Bool, session: MatchSession) {
+    mutating func recordPoint(
+        winner: TeamSide,
+        circled: Bool,
+        wasSideOut: Bool,
+        homeScore: Int,
+        awayScore: Int,
+        sideOutScore: Int?,
+        session: MatchSession
+    ) {
         guard var state = setState else { return }
         guard let set = session.state.sets.last(where: { $0.index == state.index }) else { return }
-        let point = set.score(for: winner)
+        let point: Int
+        if homeScore > 0 || awayScore > 0 {
+            point = winner == .home ? homeScore : awayScore
+        } else {
+            point = set.score(for: winner)
+        }
         let afterChange = panelAfterChange(state: state, team: winner)
         if circled {
             marks.append(.circlePoint(set: state.index, team: winner, point: point, afterChange: afterChange))
@@ -199,13 +228,21 @@ private struct MarkerState {
         }
         state.pointsScored[winner, default: 0] = point
 
-        if winner == state.serving {
+        let lostServe = wasSideOut || winner != state.serving
+        if !lostServe {
             setState = state
             return
         }
 
-        // 3.3.a / 3.3.c: serving team lost the rally; write points scored so far in the service box.
-        let servingScore = set.score(for: state.serving)
+        // 3.3.a / 3.3.c: serving team lost the rally; write the side-out score in the service box.
+        let servingScore: Int
+        if let sideOutScore {
+            servingScore = sideOutScore
+        } else if homeScore > 0 || awayScore > 0 {
+            servingScore = state.serving == .home ? homeScore : awayScore
+        } else {
+            servingScore = set.score(for: state.serving)
+        }
         if let track = state.service[state.serving] {
             marks.append(.serviceScore(
                 set: state.index,
@@ -438,7 +475,7 @@ private struct MarkerState {
             }
         }
         texts.append(FIVBAnchoredText(anchor: .totalSetDuration, value: "\(totalSetMinutes)", setIndex: nil))
-        let name = winner == .home ? config.home.name : config.away.name
+        let name = winner == .home ? config.home.scoresheetCode : config.away.scoresheetCode
         let lost = winner == .home ? session.state.setsWonAway : session.state.setsWonHome
         texts.append(FIVBAnchoredText(anchor: .winnerName, value: name, setIndex: nil))
         texts.append(FIVBAnchoredText(anchor: .winnerSetsLost, value: "\(lost)", setIndex: nil))

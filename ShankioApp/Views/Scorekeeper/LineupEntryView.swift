@@ -25,7 +25,7 @@ struct LineupEntryView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Starting lineup")
                         .font(.largeTitle.bold())
-                    Text("Tap a zone on the court to assign a player. Each player can only occupy one zone. Zone 1 is the service position.")
+                    Text("Tap a zone on the court to assign a player. Each player can only occupy one zone. Zone I is the service position.")
                         .foregroundStyle(ShankioTheme.textSecondary)
                 }
 

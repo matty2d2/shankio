@@ -4,8 +4,8 @@ import Foundation
 enum TestSupport {
     static func makeSession(preset: RulePreset = .fivbIndoorBO5_6Subs) -> MatchSession {
         let config = MatchConfig(
-            home: MatchFactory.placeholderTeam(name: "Home", colorHex: "3B82F6", startingJersey: 1),
-            away: MatchFactory.placeholderTeam(name: "Away", colorHex: "EF4444", startingJersey: 1),
+            home: MatchFactory.placeholderTeam(name: "Home", code: "HOM", colorHex: "3B82F6", startingJersey: 1),
+            away: MatchFactory.placeholderTeam(name: "Away", code: "AWY", colorHex: "EF4444", startingJersey: 1),
             preset: preset
         )
         return MatchSession(config: config)

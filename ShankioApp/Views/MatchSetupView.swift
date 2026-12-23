@@ -9,6 +9,8 @@ struct MatchSetupView: View {
 
     @State private var homeName = "Home"
     @State private var awayName = "Away"
+    @State private var homeCode = ""
+    @State private var awayCode = ""
     @State private var homePlayers = MatchSetupView.defaultRoster(start: 1)
     @State private var awayPlayers = MatchSetupView.defaultRoster(start: 1)
     @State private var presetID = RulePreset.fivbIndoorBO5_6Subs.id
@@ -22,7 +24,24 @@ struct MatchSetupView: View {
         Form {
             Section("Teams") {
                 TextField("Home team", text: $homeName)
+                TextField("Home code", text: $homeCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .onChange(of: homeCode) { _, value in
+                        homeCode = sanitizedCode(value)
+                    }
                 TextField("Away team", text: $awayName)
+                TextField("Away code", text: $awayCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .onChange(of: awayCode) { _, value in
+                        awayCode = sanitizedCode(value)
+                    }
+                if !codesAreValid {
+                    Text("Each team needs a 3-character code.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Home starts on the left", isOn: $homeStartsLeft)
             }
 
@@ -63,6 +82,7 @@ struct MatchSetupView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Start") { start() }
                     .fontWeight(.semibold)
+                    .disabled(!codesAreValid)
             }
         }
         .onChange(of: beach) { _, isBeach in
@@ -92,13 +112,21 @@ struct MatchSetupView: View {
     private func start() {
         let preset = resolvedPreset()
         let config = MatchConfig(
-            home: Team(name: homeName, colorHex: "3B82F6", players: sanitized(homePlayers)),
-            away: Team(name: awayName, colorHex: "EF4444", players: sanitized(awayPlayers)),
+            home: Team(name: homeName, code: homeCode, colorHex: "3B82F6", players: sanitized(homePlayers)),
+            away: Team(name: awayName, code: awayCode, colorHex: "EF4444", players: sanitized(awayPlayers)),
             preset: preset,
             homeStartsOn: homeStartsLeft ? .left : .right
         )
         controller.startNewMatch(config: config)
         path.append(MatchRoute.live)
+    }
+
+    private var codesAreValid: Bool {
+        Team.isValidCode(homeCode) && Team.isValidCode(awayCode)
+    }
+
+    private func sanitizedCode(_ value: String) -> String {
+        String(value.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(3))
     }
 
     private func resolvedPreset() -> RulePreset {

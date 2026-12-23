@@ -68,28 +68,30 @@ struct EditableCourtLineupView: View {
                 }
             }
         } label: {
-            VStack(spacing: 4) {
-                Text("Zone \(zone)")
-                    .font(.caption2)
-                    .foregroundStyle(ShankioTheme.textSecondary)
-                Text(player.map { "#\($0.jerseyNumber)" } ?? "Tap")
-                    .font(.title2.bold())
-                    .foregroundStyle(player == nil ? ShankioTheme.textSecondary : .white)
-                if let player, !player.displayName.isEmpty {
-                    Text(player.displayName)
+            VStack(spacing: 6) {
+                Text(CourtZone.roman(zone))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(isServer ? ShankioTheme.amber : ShankioTheme.textSecondary)
+                LineupJerseyView(
+                    jerseyNumber: player?.jerseyNumber,
+                    name: player?.displayName ?? "",
+                    highlighted: isServer
+                )
+                if player == nil {
+                    Text("Tap")
                         .font(.caption2)
-                        .lineLimit(1)
                         .foregroundStyle(ShankioTheme.textSecondary)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 88)
-            .background(isServer ? ShankioTheme.amber.opacity(0.22) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, minHeight: 128)
+            .padding(.vertical, 8)
+            .background(isServer ? ShankioTheme.amber.opacity(0.16) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(isServer ? ShankioTheme.amber : Color.white.opacity(0.12), lineWidth: isServer ? 2 : 1)
             )
         }
-        .accessibilityLabel("Zone \(zone), \(player?.shortLabel ?? "empty")")
+        .accessibilityLabel("Zone \(CourtZone.roman(zone)), \(player?.shortLabel ?? "empty")")
     }
 
     private func availablePlayers(zoneIndex: Int) -> [Player] {

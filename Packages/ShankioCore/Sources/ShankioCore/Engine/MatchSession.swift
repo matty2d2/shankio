@@ -90,10 +90,19 @@ public final class MatchSession {
         }
 
         let wasSideOut = team != set.servingTeam
+        let homeScore = set.scoreHome + (team == .home ? 1 : 0)
+        let awayScore = set.scoreAway + (team == .away ? 1 : 0)
         appendAndApply(
             MatchEvent(
                 timestamp: timestamp,
-                payload: .rallyWon(team: team, serverPlayerId: confirmedServer, wasSideOut: wasSideOut)
+                payload: .rallyWon(
+                    team: team,
+                    serverPlayerId: confirmedServer,
+                    wasSideOut: wasSideOut,
+                    homeScore: homeScore,
+                    awayScore: awayScore,
+                    sideOutScore: wasSideOut ? set.score(for: set.servingTeam) : nil
+                )
             )
         )
         return finishRallySideEffects(timestamp: timestamp, warnings: warnings)
@@ -191,10 +200,22 @@ public final class MatchSession {
             awarded = team.opponent
         }
 
+        let awardedSide = awarded
+        let homeScore = set.scoreHome + (awardedSide == .home ? 1 : 0)
+        let awayScore = set.scoreAway + (awardedSide == .away ? 1 : 0)
+        let wasSideOut = awardedSide.map { $0 != set.servingTeam } ?? false
         appendAndApply(
             MatchEvent(
                 timestamp: timestamp,
-                payload: .sanction(team: team, card: card, target: target, awardedPointTo: awarded)
+                payload: .sanction(
+                    team: team,
+                    card: card,
+                    target: target,
+                    awardedPointTo: awarded,
+                    homeScore: awardedSide == nil ? set.scoreHome : homeScore,
+                    awayScore: awardedSide == nil ? set.scoreAway : awayScore,
+                    sideOutScore: wasSideOut ? set.score(for: set.servingTeam) : nil
+                )
             )
         )
 
@@ -383,7 +404,7 @@ public final class MatchSession {
             state.pendingSideChange = nil
             state.nextSetIndex = setIndex + 1
 
-        case let .rallyWon(team, _, wasSideOut):
+        case let .rallyWon(team, _, wasSideOut, _, _, _):
             applyPoint(to: team, rotateIfSideOut: wasSideOut)
             settleLiberoPositions()
 
@@ -413,7 +434,7 @@ public final class MatchSession {
             )
             replaceCurrentSet(set)
 
-        case let .sanction(team, card, target, awardedPointTo):
+        case let .sanction(team, card, target, awardedPointTo, _, _, _):
             guard let set = state.currentSet else { return }
             state.sanctions.append(
                 SanctionRecord(

@@ -139,11 +139,6 @@ final class MatchController {
         handle(lastResult)
     }
 
-    func overrideScore(home: Int, away: Int, reason: String) {
-        guard let session else { return }
-        handle(session.overrideScore(home: home, away: away, reason: reason))
-    }
-
     func substitute(team: TeamSide, playerOut: UUID, playerIn: UUID) {
         guard let session else { return }
         handle(session.substitute(team: team, playerOut: playerOut, playerIn: playerIn))

@@ -9,8 +9,8 @@ enum FIVBScoresheetLayout {
         switch anchor {
         case .date: return CGPoint(x: 486, y: 65)
         case .time: return CGPoint(x: 628, y: 65)
-        case .teamAName: return CGPoint(x: 498, y: 97)
-        case .teamBName: return CGPoint(x: 606, y: 97)
+        case .teamAName: return CGPoint(x: 520.26, y: 97.40)
+        case .teamBName: return CGPoint(x: 628.66, y: 97.40)
         case .teamADesignation: return CGPoint(x: 480, y: 97)
         case .teamBDesignation: return CGPoint(x: 670, y: 97)
         case .resultsTeamA: return CGPoint(x: 755, y: 626)
@@ -41,6 +41,90 @@ enum FIVBScoresheetLayout {
         }
     }
 
+    /// One point per digit: DD, MM, YY. The year uses the last two digits.
+    static var dateDigitPoints: [CGPoint] {
+        [
+            CGPoint(x: 490.16, y: 65.04), CGPoint(x: 506.19, y: 65.04),
+            CGPoint(x: 522.22, y: 65.04), CGPoint(x: 538.23, y: 65.04),
+            CGPoint(x: 554.25, y: 65.04), CGPoint(x: 570.30, y: 65.04)
+        ]
+    }
+
+    static var headerTeamACodePoints: [CGPoint] {
+        threeCharacterPoints(box: (496.21, 89.39, 544.31, 105.41), ticks: (512.23, 528.26))
+    }
+
+    static var headerTeamBCodePoints: [CGPoint] {
+        threeCharacterPoints(box: (604.61, 89.39, 652.71, 105.41), ticks: (620.63, 636.66))
+    }
+
+    static var resultsTeamACodePoints: [CGPoint] {
+        threeCharacterPoints(box: (731.17, 618.08, 779.27, 634.11), ticks: (747.19, 763.22))
+    }
+
+    static var resultsTeamBCodePoints: [CGPoint] {
+        threeCharacterPoints(box: (837.69, 618.08, 885.78, 634.11), ticks: (853.71, 869.73))
+    }
+
+    static var winnerCodePoints: [CGPoint] {
+        threeCharacterPoints(box: (784.52, 802.94, 832.62, 818.96), ticks: (800.54, 816.57))
+    }
+
+    /// One point per digit: HH and mm. The colon is printed on the sheet.
+    static var headerTimeDigitPoints: [CGPoint] {
+        [
+            CGPoint(x: 632.09, y: 65.04), CGPoint(x: 647.83, y: 65.04),
+            CGPoint(x: 663.86, y: 65.04), CGPoint(x: 680.18, y: 65.04)
+        ]
+    }
+
+    static func setTimePartPoints(set: Int, start: Bool) -> (CGPoint, CGPoint) {
+        let box: (CGFloat, CGFloat, CGFloat, CGFloat)
+        switch (set, start) {
+        case (1, true), (3, true):
+            box = (218.16, set == 1 ? 118.14 : 280.51, 247.55, set == 1 ? 131.50 : 293.87)
+        case (1, false), (3, false):
+            box = (574.00, set == 1 ? 118.14 : 280.51, 606.06, set == 1 ? 131.50 : 293.87)
+        case (2, true), (4, true):
+            box = (718.01, set == 2 ? 118.14 : 280.51, 747.40, set == 2 ? 131.50 : 293.87)
+        case (2, false), (4, false):
+            box = (1073.84, set == 2 ? 118.14 : 280.51, 1105.90, set == 2 ? 131.50 : 293.87)
+        case (5, true):
+            box = (230.89, 444.73, 260.29, 458.09)
+        case (5, false):
+            box = (574.00, 444.45, 606.06, 457.81)
+        default:
+            box = (218.16, 118.14, 247.55, 131.50)
+        }
+        let colonX: CGFloat
+        switch (set, start) {
+        case (1, true), (3, true): colonX = 232.39
+        case (1, false), (3, false), (5, false): colonX = 589.52
+        case (2, true), (4, true): colonX = 732.24
+        case (2, false), (4, false): colonX = 1089.36
+        case (5, true): colonX = 245.12
+        default: colonX = 232.39
+        }
+        let y = (box.1 + box.3) / 2
+        return (
+            CGPoint(x: (box.0 + colonX) / 2, y: y),
+            CGPoint(x: (colonX + box.2) / 2, y: y)
+        )
+    }
+
+    static func matchTimePartPoints(_ anchor: FIVBAnchor) -> (CGPoint, CGPoint) {
+        switch anchor {
+        case .matchStart:
+            return (CGPoint(x: 712.65, y: 793.4), CGPoint(x: 737.28, y: 793.4))
+        case .matchEnd:
+            return (CGPoint(x: 788.49, y: 793.0), CGPoint(x: 813.12, y: 793.0))
+        case .matchDuration:
+            return (CGPoint(x: 866.26, y: 792.5), CGPoint(x: 890.89, y: 792.5))
+        default:
+            return (CGPoint(x: 712.65, y: 793.4), CGPoint(x: 737.28, y: 793.4))
+        }
+    }
+
     static func teamIsLeft(set: Int, team: TeamSide, leftTeam: TeamSide, afterChange: Bool) -> Bool {
         if set == 5 && afterChange {
             return false
@@ -65,8 +149,21 @@ enum FIVBScoresheetLayout {
     }
 
     static func substituteScorePoint(set: Int, leftSide: Bool, column: Int, returning: Bool, afterChange: Bool) -> CGPoint {
-        let start = startingPlayerPoint(set: set, leftSide: leftSide, column: column, afterChange: afterChange)
-        return CGPoint(x: start.x, y: start.y + (returning ? 43.9 : 29.3))
+        let boxes = substituteScorePartPoints(set: set, leftSide: leftSide, column: column, returning: returning, afterChange: afterChange)
+        return CGPoint(x: (boxes.0.x + boxes.1.x) / 2, y: boxes.0.y)
+    }
+
+    /// Left and right score boxes. The colon is printed in the cell.
+    static func substituteScorePartPoints(set: Int, leftSide: Bool, column: Int, returning: Bool, afterChange: Bool) -> (CGPoint, CGPoint) {
+        let roman = romanCenter(set: set, leftSide: leftSide, column: column, afterChange: afterChange)
+        let y: CGFloat
+        if set == 5 {
+            y = returning ? 534.55 : 520.12
+        } else {
+            let first: CGFloat = (set == 1 || set == 2) ? 193.49 : 355.86
+            y = returning ? first + 14.36 : first
+        }
+        return (CGPoint(x: roman.x - 7.6, y: y), CGPoint(x: roman.x + 8.0, y: y))
     }
 
     static func servicePoint(set: Int, leftSide: Bool, column: Int, round: Int, afterChange: Bool) -> CGPoint? {
@@ -84,6 +181,14 @@ enum FIVBScoresheetLayout {
             x: first.x + CGFloat(column) * (set == 5 ? 31.5 : 31.4) + CGFloat(subCol) * xStep,
             y: first.y + CGFloat(subRow) * yStep
         )
+    }
+
+    /// Empty body of the service box. The printed round number sits in the top-right corner.
+    static func serviceScorePoint(set: Int, leftSide: Bool, column: Int, round: Int, afterChange: Bool) -> CGPoint? {
+        guard let number = servicePoint(set: set, leftSide: leftSide, column: column, round: round, afterChange: afterChange) else {
+            return nil
+        }
+        return CGPoint(x: number.x - 5.4, y: number.y + 4.2)
     }
 
     static func pointCenter(set: Int, leftSide: Bool, point: Int, afterChange: Bool) -> CGPoint? {
@@ -127,6 +232,12 @@ enum FIVBScoresheetLayout {
         return CGPoint(x: x, y: y0 + CGFloat(index) * 15.43)
     }
 
+    /// Left and right timeout score boxes. The colon is printed in the cell.
+    static func timeoutPartPoints(set: Int, leftSide: Bool, index: Int) -> (CGPoint, CGPoint) {
+        let colon = timeoutPoint(set: set, leftSide: leftSide, index: index)
+        return (CGPoint(x: colon.x - 11.2, y: colon.y), CGPoint(x: colon.x + 12.0, y: colon.y))
+    }
+
     static func serveReceivePoint(set: Int, leftSide: Bool, serving: Bool, afterChange: Bool) -> CGPoint {
         if set == 5 {
             if afterChange {
@@ -149,17 +260,45 @@ enum FIVBScoresheetLayout {
     }
 
     static func teamNamePoint(set: Int, leftSide: Bool, afterChange: Bool) -> CGPoint {
+        let points = teamCodeCharacterPoints(set: set, leftSide: leftSide, afterChange: afterChange)
+        return points[points.count / 2]
+    }
+
+    static func teamCodeCharacterPoints(set: Int, leftSide: Bool, afterChange: Bool) -> [CGPoint] {
         if set == 5 {
-            if afterChange { return CGPoint(x: 748, y: 454) }
-            return leftSide ? CGPoint(x: 322, y: 454) : CGPoint(x: 486, y: 454)
+            if afterChange {
+                return leftSide
+                    ? threeCharacterPoints(box: (966.01, 444.64, 1014.10, 460.67), ticks: (982.03, 998.05))
+                    : threeCharacterPoints(box: (1062.39, 444.64, 1110.48, 460.67), ticks: (1078.41, 1094.43))
+            }
+            return leftSide
+                ? threeCharacterPoints(box: (297.70, 445.59, 345.79, 461.61), ticks: (313.72, 329.75))
+                : threeCharacterPoints(box: (462.28, 445.20, 510.37, 461.22), ticks: (478.30, 494.32))
         }
         let top = set == 1 || set == 2
         let leftBlock = set == 1 || set == 3
-        let y: CGFloat = top ? 126.6 : 289.0
+        let y0: CGFloat = top ? 118.58 : 280.95
+        let y1: CGFloat = top ? 134.61 : 296.98
         if leftBlock {
-            return leftSide ? CGPoint(x: 309.2, y: y) : CGPoint(x: 486.3, y: y)
+            return leftSide
+                ? threeCharacterPoints(box: (285.12, y0, 333.21, y1), ticks: (301.14, 317.16))
+                : threeCharacterPoints(box: (462.28, y0, 510.37, y1), ticks: (478.30, 494.32))
         }
-        return leftSide ? CGPoint(x: 809.1, y: y) : CGPoint(x: 1090.0, y: y)
+        return leftSide
+            ? threeCharacterPoints(box: (784.96, y0, 833.06, y1), ticks: (800.98, 817.01))
+            : threeCharacterPoints(box: (962.12, y0, 1010.22, y1), ticks: (978.14, 994.17))
+    }
+
+    private static func threeCharacterPoints(
+        box: (CGFloat, CGFloat, CGFloat, CGFloat),
+        ticks: (CGFloat, CGFloat)
+    ) -> [CGPoint] {
+        let y = (box.1 + box.3) / 2
+        return [
+            CGPoint(x: (box.0 + ticks.0) / 2, y: y),
+            CGPoint(x: (ticks.0 + ticks.1) / 2, y: y),
+            CGPoint(x: (ticks.1 + box.2) / 2, y: y)
+        ]
     }
 
     static func sanctionPoint(row: Int, column: FIVBSanctionColumn) -> CGPoint {

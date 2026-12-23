@@ -6,6 +6,8 @@ struct ScorekeeperMatchView: View {
     @Bindable var controller: MatchController
     @State private var sheet: ScorekeeperSheet?
     @State private var showExport = false
+    @State private var confirmedFinalScoresheet = false
+    @State private var swappedDisplaySides = false
 
     var body: some View {
         Group {
@@ -19,15 +21,10 @@ struct ScorekeeperMatchView: View {
                         controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
                     }
                 case .setBreak:
-                    if let prompt = session.state.pendingSideChange {
-                        VStack(spacing: 20) {
-                            Text("Set complete")
-                                .font(.title2.bold())
-                            SideChangeBanner(prompt: prompt) {
-                                controller.acknowledgeSideChange()
-                            }
+                    if session.state.pendingSideChange?.reason == .betweenSets {
+                        SetScoresheetConfirmationView(controller: controller) {
+                            controller.acknowledgeSideChange()
                         }
-                        .padding()
                     } else {
                         LineupEntryView(
                             config: session.config,
@@ -36,7 +33,15 @@ struct ScorekeeperMatchView: View {
                             controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
                         }
                     }
-                case .inPlay, .complete:
+                case .complete:
+                    if confirmedFinalScoresheet {
+                        live(session)
+                    } else {
+                        SetScoresheetConfirmationView(controller: controller) {
+                            confirmedFinalScoresheet = true
+                        }
+                    }
+                case .inPlay:
                     live(session)
                 }
             } else {
@@ -53,12 +58,15 @@ struct ScorekeeperMatchView: View {
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: controller.state?.phase) { _, phase in
+            if phase != .complete {
+                confirmedFinalScoresheet = false
+            }
+        }
         .sheet(item: $sheet) { item in
             switch item {
-            case .sub: SubstitutionSheet(controller: controller)
-            case .libero: LiberoSheet(controller: controller)
+            case .sub(let team): SubstitutionSheet(controller: controller, initialTeam: team)
             case .sanction: SanctionSheet(controller: controller)
-            case .score: ScoreEditSheet(controller: controller)
             case .log:
                 NavigationStack { MatchLogView(controller: controller) }
             }
@@ -92,13 +100,7 @@ struct ScorekeeperMatchView: View {
                 }
                 if let set = state.currentSet {
                     courts(session, set: set)
-                    if state.phase == .inPlay {
-                        pointRow(session)
-                    }
                     toolRow
-                    Text("Subs \(set.subsUsedHome)/\(session.config.preset.substitutionsPerSet) · TO \(set.timeoutsUsedHome)/\(session.config.preset.timeoutsPerSetPerTeam)    |    Subs \(set.subsUsedAway)/\(session.config.preset.substitutionsPerSet) · TO \(set.timeoutsUsedAway)/\(session.config.preset.timeoutsPerSetPerTeam)")
-                        .font(.footnote)
-                        .foregroundStyle(ShankioTheme.textSecondary)
                 }
             }
             .padding()
@@ -107,83 +109,165 @@ struct ScorekeeperMatchView: View {
 
     private func header(_ session: MatchSession) -> some View {
         let set = session.state.currentSet
-        return HStack {
-            VStack(alignment: .leading) {
-                Text(session.config.home.name).font(.headline)
-                Text("\(set?.scoreHome ?? 0)")
-                    .font(.system(size: 56, weight: .bold, design: .rounded))
-                Text("Sets \(session.state.setsWonHome)")
-            }
-            Spacer()
-            VStack {
+        let inPlay = session.state.phase == .inPlay
+        let left = displaySide(.left)
+        let right = displaySide(.right)
+        return HStack(alignment: .top, spacing: 12) {
+            teamScoreColumn(
+                session: session,
+                set: set,
+                side: left,
+                showActions: inPlay,
+                alignment: .leading
+            )
+            VStack(spacing: 8) {
+                Button {
+                    swappedDisplaySides.toggle()
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.gray)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(.gray)
+                .accessibilityLabel("Swap team sides")
                 Text("Set \(set?.index ?? 1)")
                     .font(.title3.weight(.semibold))
-                if let set {
-                    let server = session.config.player(id: set.lineup(for: set.servingTeam).server)
-                    Text("Serve #\(server?.jerseyNumber ?? 0)")
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(ShankioTheme.amber, in: Capsule())
-                        .foregroundStyle(.black)
-                }
             }
-            Spacer()
-            VStack(alignment: .trailing) {
-                Text(session.config.away.name).font(.headline)
-                Text("\(set?.scoreAway ?? 0)")
-                    .font(.system(size: 56, weight: .bold, design: .rounded))
-                Text("Sets \(session.state.setsWonAway)")
-            }
+            .padding(.top, 8)
+            teamScoreColumn(
+                session: session,
+                set: set,
+                side: right,
+                showActions: inPlay,
+                alignment: .trailing
+            )
         }
         .padding()
         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-        .accessibilityElement(children: .combine)
+    }
+
+    private func teamScoreColumn(
+        session: MatchSession,
+        set: SetState?,
+        side: TeamSide,
+        showActions: Bool,
+        alignment: HorizontalAlignment
+    ) -> some View {
+        let team = session.config.team(side)
+        let score = side == .home ? (set?.scoreHome ?? 0) : (set?.scoreAway ?? 0)
+        let sets = side == .home ? session.state.setsWonHome : session.state.setsWonAway
+        let timeoutsUsed = side == .home ? (set?.timeoutsUsedHome ?? 0) : (set?.timeoutsUsedAway ?? 0)
+        let subsUsed = side == .home ? (set?.subsUsedHome ?? 0) : (set?.subsUsedAway ?? 0)
+        return scoreColumn(
+            name: team.name,
+            score: score,
+            sets: sets,
+            color: team.colorHex,
+            side: side,
+            showActions: showActions,
+            timeoutsUsed: timeoutsUsed,
+            timeoutsAllowed: session.config.preset.timeoutsPerSetPerTeam,
+            subsUsed: subsUsed,
+            subsAllowed: session.config.preset.substitutionsPerSet,
+            alignment: alignment
+        )
+    }
+
+    private func scoreColumn(
+        name: String,
+        score: Int,
+        sets: Int,
+        color: String,
+        side: TeamSide,
+        showActions: Bool,
+        timeoutsUsed: Int,
+        timeoutsAllowed: Int,
+        subsUsed: Int,
+        subsAllowed: Int,
+        alignment: HorizontalAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 8) {
+            Text(name)
+                .font(.headline)
+                .lineLimit(1)
+            Text("\(score)")
+                .font(.system(size: 56, weight: .bold, design: .rounded))
+            Text("Sets \(sets)")
+                .font(.subheadline)
+                .foregroundStyle(ShankioTheme.textSecondary)
+            if showActions {
+                Button {
+                    controller.awardPoint(to: side)
+                } label: {
+                    Label("Point \(name)", systemImage: "plus")
+                        .font(.headline.bold())
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(ShankioTheme.color(hex: color))
+
+                HStack(spacing: 8) {
+                    Button {
+                        controller.timeout(side)
+                    } label: {
+                        Label("Timeout \(timeoutsUsed)/\(timeoutsAllowed)", systemImage: "pause.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(timeoutsUsed >= timeoutsAllowed)
+
+                    Button {
+                        sheet = .sub(side)
+                    } label: {
+                        Label("Sub \(subsUsed)/\(subsAllowed)", systemImage: "arrow.up.arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(subsAllowed == 0 || subsUsed >= subsAllowed)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
     }
 
     private func courts(_ session: MatchSession, set: SetState) -> some View {
-        let leftTeam: TeamSide = set.homeCourtSide == .left ? .home : .away
-        let rightTeam: TeamSide = leftTeam.opponent
+        let leftTeam = displaySide(.left)
+        let rightTeam = displaySide(.right)
         return HStack(alignment: .top, spacing: 16) {
             CourtDiagramView(
                 team: session.config.team(leftTeam),
                 lineup: set.lineup(for: leftTeam),
                 serving: set.servingTeam == leftTeam,
-                liberoId: set.libero(for: leftTeam).onCourtLibero
+                liberoId: set.libero(for: leftTeam).onCourtLibero,
+                showsJersey: true
             )
             CourtDiagramView(
                 team: session.config.team(rightTeam),
                 lineup: set.lineup(for: rightTeam),
                 serving: set.servingTeam == rightTeam,
-                liberoId: set.libero(for: rightTeam).onCourtLibero
+                liberoId: set.libero(for: rightTeam).onCourtLibero,
+                showsJersey: true
             )
         }
     }
 
-    private func pointRow(_ session: MatchSession) -> some View {
-        HStack(spacing: 12) {
-            Button("Point \(session.config.home.name)") { controller.awardPoint(to: .home) }
-                .font(.title2.bold())
-                .frame(maxWidth: .infinity, minHeight: 72)
-                .buttonStyle(.borderedProminent)
-                .tint(ShankioTheme.color(hex: session.config.home.colorHex))
-            Button("Point \(session.config.away.name)") { controller.awardPoint(to: .away) }
-                .font(.title2.bold())
-                .frame(maxWidth: .infinity, minHeight: 72)
-                .buttonStyle(.borderedProminent)
-                .tint(ShankioTheme.color(hex: session.config.away.colorHex))
+    private func displaySide(_ courtSide: CourtSide) -> TeamSide {
+        let homeOnLeft = !swappedDisplaySides
+        if courtSide == .left {
+            return homeOnLeft ? .home : .away
         }
+        return homeOnLeft ? .away : .home
     }
 
     private var toolRow: some View {
         let columns = [GridItem(.adaptive(minimum: 110), spacing: 10)]
         return LazyVGrid(columns: columns, spacing: 10) {
             tool("Undo", "arrow.uturn.backward") { controller.undo() }
-            tool("Sub", "arrow.left.arrow.right") { sheet = .sub }
-            tool("Libero", "l.circle") { sheet = .libero }
-            tool("Timeout H", "pause.circle") { controller.timeout(.home) }
-            tool("Timeout A", "pause.circle") { controller.timeout(.away) }
             tool("Card", "rectangle.portrait.fill") { sheet = .sanction }
-            tool("Edit score", "pencil") { sheet = .score }
             tool("Log", "list.bullet.rectangle") { sheet = .log }
         }
     }
@@ -200,7 +284,16 @@ struct ScorekeeperMatchView: View {
     }
 }
 
-private enum ScorekeeperSheet: String, Identifiable {
-    case sub, libero, sanction, score, log
-    var id: String { rawValue }
+private enum ScorekeeperSheet: Identifiable {
+    case sub(TeamSide)
+    case sanction
+    case log
+
+    var id: String {
+        switch self {
+        case .sub(let team): return "sub-\(team.rawValue)"
+        case .sanction: return "sanction"
+        case .log: return "log"
+        }
+    }
 }

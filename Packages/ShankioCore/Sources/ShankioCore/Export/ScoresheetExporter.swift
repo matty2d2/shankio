@@ -29,9 +29,10 @@ public enum ScoresheetExporter {
                 output.append(row(event, setIndex, "matchConfigured", "", homeScore, awayScore, "\(config.home.name) vs \(config.away.name)"))
             case let .setStarted(index, _, _, firstServer, homeCourtSide):
                 output.append(row(event, index, "setStarted", firstServer.rawValue, 0, 0, "First server \(teamName(config, firstServer)); home court \(homeCourtSide.rawValue)"))
-            case let .rallyWon(team, serverPlayerId, wasSideOut):
+            case let .rallyWon(team, serverPlayerId, wasSideOut, _, _, sideOutScore):
                 let server = serverPlayerId.flatMap { config.player(id: $0)?.shortLabel } ?? "—"
-                output.append(row(event, setIndex, "rallyWon", team.rawValue, homeScore, awayScore, "Point \(teamName(config, team)); server \(server); sideout \(wasSideOut)"))
+                let sideOut = wasSideOut ? "sideout score \(sideOutScore.map(String.init) ?? "\(team == .home ? awayScore : homeScore)")" : "sideout false"
+                output.append(row(event, setIndex, "rallyWon", team.rawValue, homeScore, awayScore, "Point \(teamName(config, team)); server \(server); \(sideOut)"))
             case let .scoreOverride(home, away, reason):
                 output.append(row(event, setIndex, "scoreOverride", "", home, away, reason))
             case let .substitution(team, playerOut, playerIn, slotIndex):
@@ -40,7 +41,7 @@ public enum ScoresheetExporter {
                 output.append(row(event, setIndex, "liberoReplace", team.rawValue, homeScore, awayScore, "\(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"))
             case let .timeout(team, requestingScore, opponentScore):
                 output.append(row(event, setIndex, "timeout", team.rawValue, homeScore, awayScore, "\(requestingScore):\(opponentScore)"))
-            case let .sanction(team, card, target, awarded):
+            case let .sanction(team, card, target, awarded, _, _, _):
                 let targetLabel: String
                 switch target {
                 case .bench: targetLabel = "bench"
@@ -116,8 +117,8 @@ public enum ScoresheetExporter {
 
     private static func teamField(for event: MatchEvent) -> String {
         switch event.payload {
-        case .rallyWon(let team, _, _), .substitution(let team, _, _, _), .liberoReplace(let team, _, _, _),
-             .timeout(let team, _, _), .sanction(let team, _, _, _), .setCompleted(let team, _, _),
+        case .rallyWon(let team, _, _, _, _, _), .substitution(let team, _, _, _), .liberoReplace(let team, _, _, _),
+             .timeout(let team, _, _), .sanction(let team, _, _, _, _, _, _), .setCompleted(let team, _, _),
              .matchCompleted(let team):
             return team.rawValue
         case .setStarted(_, _, _, let firstServer, _):
@@ -133,9 +134,13 @@ public enum ScoresheetExporter {
             return "\(config.home.name) vs \(config.away.name)"
         case let .setStarted(index, _, _, firstServer, homeCourtSide):
             return "Set \(index) first server \(teamName(config, firstServer)); home court \(homeCourtSide.rawValue)"
-        case let .rallyWon(team, serverPlayerId, wasSideOut):
+        case let .rallyWon(team, serverPlayerId, wasSideOut, homeScore, awayScore, sideOutScore):
             let server = serverPlayerId.flatMap { config.player(id: $0)?.shortLabel } ?? "—"
-            return "Point \(teamName(config, team)); server \(server); sideout \(wasSideOut)"
+            if wasSideOut {
+                let score = sideOutScore ?? (team == .home ? awayScore : homeScore)
+                return "Point \(teamName(config, team)); server \(server); sideout score \(score)"
+            }
+            return "Point \(teamName(config, team)); server \(server); sideout false"
         case let .scoreOverride(home, away, reason):
             return "Override \(home)-\(away) \(reason)"
         case let .substitution(team, playerOut, playerIn, slotIndex):
@@ -144,14 +149,15 @@ public enum ScoresheetExporter {
             return "Libero \(label(config, playerOut)) → \(label(config, playerIn)) slot \(slotIndex + 1)"
         case let .timeout(_, requestingScore, opponentScore):
             return "\(requestingScore):\(opponentScore)"
-        case let .sanction(_, card, target, awarded):
+        case let .sanction(_, card, target, awarded, _, _, sideOutScore):
             let targetLabel: String
             switch target {
             case .bench: targetLabel = "bench"
             case .player(let id): targetLabel = label(config, id)
             }
             let award = awarded.map { " point to \(teamName(config, $0))" } ?? ""
-            return "\(card.rawValue) \(targetLabel)\(award)"
+            let sideOut = sideOutScore.map { " sideout score \($0)" } ?? ""
+            return "\(card.rawValue) \(targetLabel)\(award)\(sideOut)"
         case let .sideChangeAcknowledged(reason):
             return reason.rawValue
         case let .setCompleted(winner, home, away):
@@ -224,7 +230,7 @@ public enum ScoresheetExporter {
 }
 
 public enum MatchFactory {
-    public static func placeholderTeam(name: String, colorHex: String, startingJersey: Int) -> Team {
+    public static func placeholderTeam(name: String, code: String? = nil, colorHex: String, startingJersey: Int) -> Team {
         var players: [Player] = (0..<6).map { offset in
             Player(jerseyNumber: startingJersey + offset, displayName: "Player \(startingJersey + offset)")
         }
@@ -232,7 +238,7 @@ public enum MatchFactory {
         players.append(Player(jerseyNumber: startingJersey + 11, displayName: "Libero 2", isLibero: true))
         players.append(Player(jerseyNumber: startingJersey + 6, displayName: "Sub \(startingJersey + 6)"))
         players.append(Player(jerseyNumber: startingJersey + 7, displayName: "Sub \(startingJersey + 7)"))
-        return Team(name: name, colorHex: colorHex, players: players)
+        return Team(name: name, code: code ?? name, colorHex: colorHex, players: players)
     }
 
     public static func startingLineup(for team: Team) -> RotationLineup {
@@ -243,8 +249,8 @@ public enum MatchFactory {
 
     public static func sampleIndoorMatch() -> MatchConfig {
         MatchConfig(
-            home: placeholderTeam(name: "Home", colorHex: "3B82F6", startingJersey: 1),
-            away: placeholderTeam(name: "Away", colorHex: "EF4444", startingJersey: 1),
+            home: placeholderTeam(name: "Home", code: "HOM", colorHex: "3B82F6", startingJersey: 1),
+            away: placeholderTeam(name: "Away", code: "AWY", colorHex: "EF4444", startingJersey: 1),
             preset: .fivbIndoorBO5_6Subs
         )
     }

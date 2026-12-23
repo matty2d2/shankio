@@ -233,9 +233,9 @@ public enum FIVBScoresheetBuilder {
             else { continue }
 
             switch event.payload {
-            case let .rallyWon(scoring, _, _) where scoring == team:
+            case let .rallyWon(scoring, _, _, _, _, _) where scoring == team:
                 totals.append(set.score(for: team))
-            case let .sanction(_, card, _, awarded) where card == .red && awarded == team:
+            case let .sanction(_, card, _, awarded, _, _, _) where card == .red && awarded == team:
                 totals.append(set.score(for: team))
             default:
                 break
