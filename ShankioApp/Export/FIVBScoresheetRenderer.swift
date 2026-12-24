@@ -220,7 +220,7 @@ enum FIVBScoresheetRenderer {
     }
 
     private static func drawRoster(_ players: [FIVBRosterEntry], teamA: Bool, captain: Int?, font: UIFont) {
-        for (row, player) in players.prefix(12).enumerated() where player.jersey > 0 {
+        for (row, player) in players.prefix(14).enumerated() where player.jersey > 0 {
             let jersey = FIVBScoresheetLayout.rosterJerseyPoint(teamA: teamA, row: row)
             drawText("\(player.jersey)", at: jersey, font: font, align: .center)
             drawText(player.name, at: FIVBScoresheetLayout.rosterNamePoint(teamA: teamA, row: row), font: font, align: .left)

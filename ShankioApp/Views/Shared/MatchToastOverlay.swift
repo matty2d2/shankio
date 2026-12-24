@@ -32,4 +32,23 @@ extension View {
     func matchToast(_ toast: String?) -> some View {
         modifier(MatchToastOverlay(toast: toast))
     }
+
+    func undoTimingConfirmation(_ controller: MatchController) -> some View {
+        alert(
+            "Are you sure?",
+            isPresented: Binding(
+                get: { controller.pendingUndoConfirmation != nil },
+                set: { if !$0 { controller.pendingUndoConfirmation = nil } }
+            )
+        ) {
+            Button("Undo", role: .destructive) {
+                controller.confirmPendingUndo()
+            }
+            Button("Cancel", role: .cancel) {
+                controller.pendingUndoConfirmation = nil
+            }
+        } message: {
+            Text(controller.pendingUndoMessage)
+        }
+    }
 }

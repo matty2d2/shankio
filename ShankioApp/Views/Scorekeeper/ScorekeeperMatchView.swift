@@ -16,6 +16,7 @@ struct ScorekeeperMatchView: View {
                 case .awaitingLineup:
                     LineupEntryView(
                         config: session.config,
+                        setIndex: session.state.nextSetIndex,
                         suggestedFirstServer: session.state.suggestedFirstServer
                     ) { home, away, server in
                         controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
@@ -28,6 +29,7 @@ struct ScorekeeperMatchView: View {
                     } else {
                         LineupEntryView(
                             config: session.config,
+                            setIndex: session.state.nextSetIndex,
                             suggestedFirstServer: session.state.suggestedFirstServer
                         ) { home, away, server in
                             controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
@@ -88,6 +90,7 @@ struct ScorekeeperMatchView: View {
             Text(controller.banner ?? "Wrong server")
         }
         .matchToast(controller.toast)
+        .undoTimingConfirmation(controller)
     }
 
     private func live(_ session: MatchSession) -> some View {
@@ -167,6 +170,7 @@ struct ScorekeeperMatchView: View {
         let subsUsed = side == .home ? (set?.subsUsedHome ?? 0) : (set?.subsUsedAway ?? 0)
         return scoreColumn(
             name: team.name,
+            designation: session.config.designation(for: side),
             score: score,
             sets: sets,
             color: team.colorHex,
@@ -182,6 +186,7 @@ struct ScorekeeperMatchView: View {
 
     private func scoreColumn(
         name: String,
+        designation: String,
         score: Int,
         sets: Int,
         color: String,
@@ -197,6 +202,7 @@ struct ScorekeeperMatchView: View {
             if showActions {
                 pointButton(
                     name: name,
+                    designation: designation,
                     score: score,
                     sets: sets,
                     color: color,
@@ -204,7 +210,7 @@ struct ScorekeeperMatchView: View {
                     alignment: alignment
                 )
             } else {
-                scoreSummary(name: name, score: score, sets: sets, alignment: alignment, onButton: false)
+                scoreSummary(name: name, designation: designation, score: score, sets: sets, alignment: alignment, onButton: false)
             }
             if showActions {
                 HStack(spacing: 8) {
@@ -235,6 +241,7 @@ struct ScorekeeperMatchView: View {
 
     private func pointButton(
         name: String,
+        designation: String,
         score: Int,
         sets: Int,
         color: String,
@@ -244,26 +251,37 @@ struct ScorekeeperMatchView: View {
         Button {
             controller.awardPoint(to: side)
         } label: {
-            scoreSummary(name: name, score: score, sets: sets, alignment: alignment, onButton: true)
+            scoreSummary(name: name, designation: designation, score: score, sets: sets, alignment: alignment, onButton: true)
                 .frame(maxWidth: .infinity, minHeight: 96, alignment: alignment == .leading ? .leading : .trailing)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
         }
         .buttonStyle(PointAwardButtonStyle(color: ShankioTheme.color(hex: color)))
-        .accessibilityLabel("Award point to \(name), score \(score), sets \(sets)")
+        .accessibilityLabel("Award point to team \(designation) \(name), score \(score), sets \(sets)")
     }
 
     private func scoreSummary(
         name: String,
+        designation: String,
         score: Int,
         sets: Int,
         alignment: HorizontalAlignment,
         onButton: Bool
     ) -> some View {
         VStack(alignment: alignment, spacing: 4) {
-            Text(name)
-                .font(.headline)
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                if alignment == .trailing {
+                    Text(name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    designationBadge(designation, onButton: onButton)
+                } else {
+                    designationBadge(designation, onButton: onButton)
+                    Text(name)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+            }
             Text("\(score)")
                 .font(.system(size: 56, weight: .bold, design: .rounded))
             Text("Sets \(sets)")
@@ -272,6 +290,15 @@ struct ScorekeeperMatchView: View {
         }
         .foregroundStyle(onButton ? Color.white : Color.primary)
         .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func designationBadge(_ designation: String, onButton: Bool) -> some View {
+        Text(designation)
+            .font(.headline.weight(.bold))
+            .frame(width: 28, height: 28)
+            .background(
+                Circle().fill(onButton ? Color.white.opacity(0.22) : ShankioTheme.surfaceRaised)
+            )
     }
 
     private func courts(_ session: MatchSession, set: SetState) -> some View {
@@ -320,7 +347,7 @@ struct ScorekeeperMatchView: View {
     private var toolRow: some View {
         let columns = [GridItem(.adaptive(minimum: 110), spacing: 10)]
         return LazyVGrid(columns: columns, spacing: 10) {
-            tool("Undo", "arrow.uturn.backward") { controller.undo() }
+            tool("Undo", "arrow.uturn.backward") { controller.requestUndo() }
             tool("Card", "rectangle.portrait.fill") { sheet = .sanction }
             tool("Remarks", "text.alignleft") { sheet = .remarks }
             tool("Log", "list.bullet.rectangle") { sheet = .log }

@@ -58,6 +58,19 @@ struct SanctionUndoExportTests {
         #expect(session.state.setsWonHome == 0)
     }
 
+    @Test func undoReportsSetStartAndEndTimingImpact() {
+        let session = TestSupport.makeSession()
+        TestSupport.startDefaultSet(session)
+        #expect(session.undoTimingImpact == UndoTimingImpact(revertedSetStart: 1, revertedSetEnd: nil))
+
+        TestSupport.win(session, .home, rallies: 1)
+        #expect(session.undoTimingImpact == nil)
+
+        TestSupport.win(session, .home, rallies: 24)
+        #expect(session.state.phase == .setBreak)
+        #expect(session.undoTimingImpact == UndoTimingImpact(revertedSetStart: nil, revertedSetEnd: 1))
+    }
+
     @Test func deletingTimeoutSubstitutionAndSanctionRebuildsState() {
         let session = TestSupport.makeSession()
         TestSupport.startDefaultSet(session)

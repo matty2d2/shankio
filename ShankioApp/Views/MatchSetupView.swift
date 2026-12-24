@@ -7,8 +7,9 @@ struct MatchSetupView: View {
     var mode: AppMode
     @Binding var path: NavigationPath
 
-    @State private var homeName = "Home"
-    @State private var awayName = "Away"
+    @State private var step: SetupStep = .teams
+    @State private var homeName = ""
+    @State private var awayName = ""
     @State private var homeCode = ""
     @State private var awayCode = ""
     @State private var homePlayers = MatchSetupView.emptyRoster()
@@ -22,94 +23,30 @@ struct MatchSetupView: View {
     @State private var beach = false
     @State private var liberoServing = false
     @State private var homeStartsLeft = true
-    @State private var approvalRole: RosterApprovalRole?
 
     var body: some View {
-        Form {
-            Section("Teams") {
-                TextField("Home team", text: $homeName)
-                TextField("Home code", text: $homeCode)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .onChange(of: homeCode) { _, value in
-                        homeCode = sanitizedCode(value)
-                    }
-                TextField("Away team", text: $awayName)
-                TextField("Away code", text: $awayCode)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .onChange(of: awayCode) { _, value in
-                        awayCode = sanitizedCode(value)
-                    }
-                if !codesAreValid {
-                    Text("Each team needs a 3-character code.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Toggle("Home starts on the left", isOn: $homeStartsLeft)
-            }
-
-            Section("Format") {
-                Toggle("Beach rules", isOn: $beach)
-                Toggle("Best of 5", isOn: $bestOfFive)
-                    .disabled(beach)
-                if !beach {
-                    Picker("Substitutions per set", selection: $substitutions) {
-                        Text("6 · FIVB 2025–28").tag(6)
-                        Text("8 · 2026 test").tag(8)
-                    }
-                    Toggle("Allow libero serving (domestic)", isOn: $liberoServing)
-                }
-            }
-
-            teamRosterSection(title: "Home roster", players: $homePlayers)
-            teamStaffSection(title: "Home team staff", players: homePlayers, staff: $homeStaff)
-            teamRosterSection(title: "Away roster", players: $awayPlayers)
-            teamStaffSection(title: "Away team staff", players: awayPlayers, staff: $awayStaff)
-
-            Section("Officials") {
-                TextField("1st referee", text: $officials.firstReferee)
-                TextField("2nd referee", text: $officials.secondReferee)
-                TextField("Scorer", text: $officials.scorer)
-                TextField("Assistant scorer", text: $officials.assistantScorer)
-                TextField("Line judge 1", text: $officials.lineJudge1)
-                TextField("Line judge 2", text: $officials.lineJudge2)
-                TextField("Line judge 3", text: $officials.lineJudge3)
-                TextField("Line judge 4", text: $officials.lineJudge4)
-            }
-
-            if requiresScoresheetApproval {
-                Section("Approval") {
-                    approvalButton("Home captain", role: .homeCaptain, signed: homeStaff.captainSignaturePNG != nil)
-                    approvalButton("Home coach", role: .homeCoach, signed: homeStaff.coachSignaturePNG != nil)
-                    approvalButton("Away captain", role: .awayCaptain, signed: awayStaff.captainSignaturePNG != nil)
-                    approvalButton("Away coach", role: .awayCoach, signed: awayStaff.coachSignaturePNG != nil)
-                    if !approvalReady {
-                        Text(approvalHint)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            stepHeader
+            if step == .approval {
+                approvalPage
+            } else {
+                Form {
+                    stepContent
+                    if let currentIssue {
+                        Section {
+                            Text(currentIssue)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
-
-            if let setupIssue {
-                Section {
-                    Text(setupIssue)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            stepControls
         }
-        .scrollContentBackground(.hidden)
         .shankioScreen()
-        .navigationTitle("Match setup")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Start") { start() }
-                    .fontWeight(.semibold)
-                    .disabled(!canStart)
-            }
-        }
+        .navigationTitle(navigationTitle)
+        .navigationBarTitleDisplayMode(.inline)
         .onChange(of: beach) { _, isBeach in
             if isBeach {
                 bestOfFive = false
@@ -141,91 +78,362 @@ struct MatchSetupView: View {
             awayStaff.captainSignaturePNG = nil
             awayStaff.coachSignaturePNG = nil
         }
-        .sheet(item: $approvalRole) { role in
-            RosterApprovalView(role: role, config: draftConfig()) { signature in
-                applySignature(signature, for: role)
+    }
+
+    private var visibleSteps: [SetupStep] {
+        requiresScoresheetApproval ? SetupStep.allCases : [.teams, .home, .away]
+    }
+
+    private var stepHeader: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Step \(stepIndex + 1) of \(visibleSteps.count)")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ShankioTheme.textSecondary)
+            HStack(spacing: 6) {
+                ForEach(visibleSteps) { item in
+                    Capsule()
+                        .fill(item.rawValue <= step.rawValue ? ShankioTheme.amber : ShankioTheme.surfaceRaised)
+                        .frame(height: 6)
+                }
+            }
+            Text("* Required")
+                .font(.footnote)
+                .foregroundStyle(ShankioTheme.textSecondary)
+        }
+        .padding(.horizontal)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var stepContent: some View {
+        switch step {
+        case .teams:
+            teamsStep
+        case .home:
+            teamRosterSection(title: "Home team: \(homeLabel)", players: $homePlayers)
+            teamStaffSection(title: "Home team: \(homeLabel) staff", players: homePlayers, staff: $homeStaff)
+        case .away:
+            teamRosterSection(title: "Away team: \(awayLabel)", players: $awayPlayers)
+            teamStaffSection(title: "Away team: \(awayLabel) staff", players: awayPlayers, staff: $awayStaff)
+        case .officials:
+            officialsStep
+        case .approval:
+            EmptyView()
+        }
+    }
+
+    private var teamsStep: some View {
+        Group {
+            Section("Teams") {
+                twoColumns {
+                    labeledField("Home team", text: $homeName, required: true)
+                } right: {
+                    labeledField("Away team", text: $awayName, required: true)
+                }
+                twoColumns {
+                    labeledCodeField("Home code", text: $homeCode)
+                } right: {
+                    labeledCodeField("Away code", text: $awayCode)
+                }
+                Toggle("Home starts on the left", isOn: $homeStartsLeft)
+            }
+
+            Section("Format") {
+                twoColumns {
+                    Toggle("Beach rules", isOn: $beach)
+                } right: {
+                    Toggle("Best of 5", isOn: $bestOfFive)
+                        .disabled(beach)
+                }
+                if !beach {
+                    twoColumns {
+                        Picker("Substitutions per set", selection: $substitutions) {
+                            Text("6 · FIVB 2025–28").tag(6)
+                            Text("8 · 2026 test").tag(8)
+                        }
+                    } right: {
+                        Toggle("Allow libero serving (domestic)", isOn: $liberoServing)
+                    }
+                }
             }
         }
+    }
+
+    private var officialsStep: some View {
+        Section("Officials") {
+            twoColumns {
+                labeledField("1st referee", text: $officials.firstReferee, required: true)
+            } right: {
+                labeledField("2nd referee", text: $officials.secondReferee)
+            }
+            twoColumns {
+                labeledField("Scorer", text: $officials.scorer, required: true)
+            } right: {
+                labeledField("Assistant scorer", text: $officials.assistantScorer)
+            }
+            twoColumns {
+                labeledField("Line judge 1", text: $officials.lineJudge1)
+            } right: {
+                labeledField("Line judge 2", text: $officials.lineJudge2)
+            }
+            twoColumns {
+                labeledField("Line judge 3", text: $officials.lineJudge3)
+            } right: {
+                labeledField("Line judge 4", text: $officials.lineJudge4)
+            }
+        }
+    }
+
+    private var approvalPage: some View {
+        VStack(spacing: 0) {
+            RosterApprovalStepView(
+                config: draftConfig(),
+                homeLabel: homeLabel,
+                awayLabel: awayLabel,
+                homeStaff: $homeStaff,
+                awayStaff: $awayStaff
+            )
+            if let currentIssue {
+                Text(currentIssue)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private var stepControls: some View {
+        HStack(spacing: 12) {
+            Button("Back") { goBack() }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .disabled(stepIndex == 0)
+
+            Button(isLastStep ? "Start" : "Next") {
+                if isLastStep {
+                    start()
+                } else {
+                    goNext()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(ShankioTheme.amber)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .disabled(isLastStep ? !canStart : currentIssue != nil)
+        }
+        .padding()
     }
 
     private func teamRosterSection(title: String, players: Binding<[Player]>) -> some View {
-        Section(title) {
-            ForEach(0..<12, id: \.self) { index in
-                playerRow(players[index], placeholder: "Player \(index + 1)")
+        Section {
+            ForEach(0..<8, id: \.self) { row in
+                let left = row * 2
+                let right = left + 1
+                twoColumns {
+                    playerRow(players[left], placeholder: rosterPlaceholder(left), required: left < 6)
+                } right: {
+                    playerRow(players[right], placeholder: rosterPlaceholder(right), required: right < 6)
+                }
             }
-            ForEach(12..<14, id: \.self) { index in
-                playerRow(players[index], placeholder: "Libero \(index - 11)")
-            }
+        } header: {
+            Text(title)
+        } footer: {
+            Text("Players 1–6 are required *. Players 7–14 and liberos are optional. Shirt number and name are required for every filled row.")
         }
     }
 
-    private func playerRow(_ player: Binding<Player>, placeholder: String) -> some View {
-        HStack {
-            TextField("#", text: jerseyText(player))
-                .frame(width: 52)
-                .keyboardType(.numberPad)
-            TextField(placeholder, text: player.displayName)
+    private func rosterPlaceholder(_ index: Int) -> String {
+        index < 14 ? "Player \(index + 1)" : "Libero \(index - 13)"
+    }
+
+    private func playerRow(_ player: Binding<Player>, placeholder: String, required: Bool) -> some View {
+        let nameRequired = required || player.wrappedValue.jerseyNumber > 0
+        return VStack(alignment: .leading, spacing: 6) {
+            if required {
+                requiredLabel(placeholder)
+                    .font(.caption.weight(.semibold))
+            } else {
+                Text(placeholder)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if required {
+                        requiredLabel("Shirt")
+                            .font(.caption2)
+                    } else {
+                        Text("Shirt")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    TextField("No.", text: jerseyText(player))
+                        .keyboardType(.numberPad)
+                        .frame(width: 52)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if nameRequired {
+                        requiredLabel("Name")
+                            .font(.caption2)
+                    } else {
+                        Text("Name")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    TextField("Player name", text: player.displayName)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func teamStaffSection(title: String, players: [Player], staff: Binding<TeamStaff>) -> some View {
         Section(title) {
+            twoColumns {
+                captainPicker(players: players, staff: staff)
+            } right: {
+                labeledField("Team coach", text: staff.coach, required: requiresScoresheetApproval)
+            }
+            twoColumns {
+                labeledField("Assistant coach 1", text: staff.assistantCoach1)
+            } right: {
+                labeledField("Assistant coach 2", text: staff.assistantCoach2)
+            }
+            twoColumns {
+                labeledField("Team therapist", text: staff.therapist)
+            } right: {
+                labeledField("Team medical doctor", text: staff.medicalDoctor)
+            }
+        }
+    }
+
+    private func captainPicker(players: [Player], staff: Binding<TeamStaff>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if requiresScoresheetApproval {
+                requiredLabel("Team captain")
+            } else {
+                Text("Team captain")
+            }
             Picker("Team captain", selection: staff.captainId) {
                 Text("Select captain").tag(Optional<UUID>.none)
                 ForEach(filledPlayers(players)) { player in
                     Text(captainLabel(player)).tag(Optional(player.id))
                 }
             }
-            TextField("Team coach", text: staff.coach)
-            TextField("Assistant coach 1", text: staff.assistantCoach1)
-            TextField("Assistant coach 2", text: staff.assistantCoach2)
-            TextField("Team therapist", text: staff.therapist)
-            TextField("Team medical doctor", text: staff.medicalDoctor)
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func twoColumns<Left: View, Right: View>(
+        @ViewBuilder left: () -> Left,
+        @ViewBuilder right: () -> Right
+    ) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            left()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Rectangle()
+                .fill(Color.white.opacity(0.28))
+                .frame(width: 1.5)
+                .padding(.vertical, 2)
+            right()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func approvalButton(_ title: String, role: RosterApprovalRole, signed: Bool) -> some View {
-        Button {
-            approvalRole = role
-        } label: {
-            HStack {
+    private func labeledField(_ title: String, text: Binding<String>, required: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if required {
+                requiredLabel(title)
+            } else {
                 Text(title)
-                Spacer()
-                Text(signed ? "Signed" : "Approve")
-                    .foregroundStyle(signed ? ShankioTheme.success : ShankioTheme.amber)
             }
+            TextField(title, text: text)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .disabled(!approvalReady)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func labeledCodeField(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            requiredLabel(title)
+            TextField("ABC", text: text)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .onChange(of: text.wrappedValue) { _, value in
+                    text.wrappedValue = sanitizedCode(value)
+                }
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func requiredLabel(_ title: String) -> some View {
+        HStack(spacing: 2) {
+            Text(title)
+            Text("*")
+                .foregroundStyle(ShankioTheme.amber)
+        }
     }
 
     private var requiresScoresheetApproval: Bool {
         isPad && mode == .scorekeeper
     }
 
-    private var codesAreValid: Bool {
-        Team.isValidCode(homeCode) && Team.isValidCode(awayCode)
-    }
-
     private var canStart: Bool {
         setupIssue == nil
     }
 
-    private var approvalReady: Bool {
-        codesAreValid
-            && rosterIssue(homePlayers, team: "Home") == nil
-            && rosterIssue(awayPlayers, team: "Away") == nil
-            && staffIssue(homeStaff, team: "Home") == nil
-            && staffIssue(awayStaff, team: "Away") == nil
-            && officialsIssue == nil
+    private var currentIssue: String? {
+        switch step {
+        case .teams:
+            return teamsIssue
+        case .home:
+            if let issue = rosterIssue(homePlayers, team: homeLabel) { return issue }
+            if requiresScoresheetApproval { return staffIssue(homeStaff, team: homeLabel) }
+            return nil
+        case .away:
+            if let issue = rosterIssue(awayPlayers, team: awayLabel) { return issue }
+            if requiresScoresheetApproval { return staffIssue(awayStaff, team: awayLabel) }
+            return nil
+        case .officials:
+            return officialsIssue
+        case .approval:
+            return setupIssue
+        }
+    }
+
+    private var teamsIssue: String? {
+        if homeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter the home team name."
+        }
+        if !Team.isValidCode(homeCode) {
+            return "Home team needs a 3-character code."
+        }
+        if awayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter the away team name."
+        }
+        if !Team.isValidCode(awayCode) {
+            return "Away team needs a 3-character code."
+        }
+        return nil
     }
 
     private var setupIssue: String? {
-        if !codesAreValid { return "Each team needs a 3-character code." }
-        if let issue = rosterIssue(homePlayers, team: "Home") { return issue }
-        if let issue = rosterIssue(awayPlayers, team: "Away") { return issue }
+        if let issue = teamsIssue { return issue }
+        if let issue = rosterIssue(homePlayers, team: homeLabel) { return issue }
+        if let issue = rosterIssue(awayPlayers, team: awayLabel) { return issue }
         if requiresScoresheetApproval {
-            if let issue = staffIssue(homeStaff, team: "Home") { return issue }
-            if let issue = staffIssue(awayStaff, team: "Away") { return issue }
+            if let issue = staffIssue(homeStaff, team: homeLabel) { return issue }
+            if let issue = staffIssue(awayStaff, team: awayLabel) { return issue }
             if let issue = officialsIssue { return issue }
             if homeStaff.captainSignaturePNG == nil || homeStaff.coachSignaturePNG == nil
                 || awayStaff.captainSignaturePNG == nil || awayStaff.coachSignaturePNG == nil {
@@ -245,16 +453,53 @@ struct MatchSetupView: View {
         return nil
     }
 
-    private var approvalHint: String {
-        setupIssue ?? "Fill the required roster, captain, coach, 1st referee, and scorer before approval."
+    private var navigationTitle: String {
+        switch step {
+        case .home: return "Home team: \(homeLabel)"
+        case .away: return "Away team: \(awayLabel)"
+        default: return step.title
+        }
+    }
+
+    private var homeLabel: String {
+        let name = homeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Home" : name
+    }
+
+    private var awayLabel: String {
+        let name = awayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Away" : name
+    }
+
+    private var stepIndex: Int {
+        visibleSteps.firstIndex(of: step) ?? 0
+    }
+
+    private var isLastStep: Bool {
+        stepIndex == visibleSteps.count - 1
+    }
+
+    private func goBack() {
+        guard stepIndex > 0 else { return }
+        step = visibleSteps[stepIndex - 1]
+    }
+
+    private func goNext() {
+        guard currentIssue == nil, stepIndex + 1 < visibleSteps.count else { return }
+        step = visibleSteps[stepIndex + 1]
     }
 
     private func rosterIssue(_ players: [Player], team: String) -> String? {
-        let filled = filledPlayers(players)
-        let regulars = filled.filter { !$0.isLibero }
-        if regulars.count < 6 {
-            return "\(team) needs at least 6 players with shirt numbers."
+        for index in 0..<6 {
+            let player = players[index]
+            if player.jerseyNumber <= 0 {
+                return "\(team) player \(index + 1) needs a shirt number."
+            }
+            if player.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "\(team) player \(index + 1) needs a name."
+            }
         }
+        let filled = filledPlayers(players)
         let jerseys = filled.map(\.jerseyNumber)
         if Set(jerseys).count != jerseys.count {
             return "\(team) shirt numbers must be unique."
@@ -267,10 +512,10 @@ struct MatchSetupView: View {
 
     private func staffIssue(_ staff: TeamStaff, team: String) -> String? {
         if staff.captainId == nil {
-            return "Select the \(team.lowercased()) team captain."
+            return "Select the \(team) team captain."
         }
         if staff.coach.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Enter the \(team.lowercased()) team coach."
+            return "Enter the \(team) team coach."
         }
         return nil
     }
@@ -283,14 +528,14 @@ struct MatchSetupView: View {
     private func draftConfig() -> MatchConfig {
         MatchConfig(
             home: Team(
-                name: homeName,
+                name: homeName.trimmingCharacters(in: .whitespacesAndNewlines),
                 code: homeCode,
                 colorHex: "3B82F6",
                 players: filledPlayers(homePlayers),
                 staff: homeStaff
             ),
             away: Team(
-                name: awayName,
+                name: awayName.trimmingCharacters(in: .whitespacesAndNewlines),
                 code: awayCode,
                 colorHex: "EF4444",
                 players: filledPlayers(awayPlayers),
@@ -300,15 +545,6 @@ struct MatchSetupView: View {
             homeStartsOn: homeStartsLeft ? .left : .right,
             officials: officials
         )
-    }
-
-    private func applySignature(_ data: Data, for role: RosterApprovalRole) {
-        switch role {
-        case .homeCaptain: homeStaff.captainSignaturePNG = data
-        case .homeCoach: homeStaff.coachSignaturePNG = data
-        case .awayCaptain: awayStaff.captainSignaturePNG = data
-        case .awayCoach: awayStaff.coachSignaturePNG = data
-        }
     }
 
     private func filledPlayers(_ players: [Player]) -> [Player] {
@@ -351,9 +587,29 @@ struct MatchSetupView: View {
     }
 
     static func emptyRoster() -> [Player] {
-        var players = (0..<12).map { _ in Player(jerseyNumber: 0, displayName: "") }
+        var players = (0..<14).map { _ in Player(jerseyNumber: 0, displayName: "") }
         players.append(Player(jerseyNumber: 0, displayName: "", isLibero: true))
         players.append(Player(jerseyNumber: 0, displayName: "", isLibero: true))
         return players
+    }
+}
+
+private enum SetupStep: Int, CaseIterable, Identifiable {
+    case teams
+    case home
+    case away
+    case officials
+    case approval
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .teams: return "Teams"
+        case .home: return "Home team"
+        case .away: return "Away team"
+        case .officials: return "Officials"
+        case .approval: return "Approval"
+        }
     }
 }

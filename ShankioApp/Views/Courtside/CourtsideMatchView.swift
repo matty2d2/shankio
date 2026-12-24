@@ -49,6 +49,7 @@ struct CourtsideMatchView: View {
             Text(controller.banner ?? "The serving player does not match the rotation.")
         }
         .matchToast(controller.toast)
+        .undoTimingConfirmation(controller)
     }
 
     @ViewBuilder
@@ -106,7 +107,7 @@ struct CourtsideMatchView: View {
                 }
 
                 HStack(spacing: 12) {
-                    Button("Undo") { controller.undo() }
+                    Button("Undo") { controller.requestUndo() }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity, minHeight: 52)
                     Button("Confirm server") { confirmServerTeam = state.currentSet?.servingTeam }

@@ -1,5 +1,15 @@
 import Foundation
 
+public struct UndoTimingImpact: Equatable, Sendable {
+    public var revertedSetStart: Int?
+    public var revertedSetEnd: Int?
+
+    public init(revertedSetStart: Int? = nil, revertedSetEnd: Int? = nil) {
+        self.revertedSetStart = revertedSetStart
+        self.revertedSetEnd = revertedSetEnd
+    }
+}
+
 public final class MatchSession {
     public private(set) var config: MatchConfig
     public private(set) var events: [MatchEvent]
@@ -254,10 +264,35 @@ public final class MatchSession {
         return .success()
     }
 
+    public var undoTimingImpact: UndoTimingImpact? {
+        guard let remaining = eventsRemainingAfterUndo() else { return nil }
+        let startedBefore = setIndexes(in: events, started: true)
+        let completedBefore = setIndexes(in: events, started: false)
+        let startedAfter = setIndexes(in: remaining, started: true)
+        let completedAfter = setIndexes(in: remaining, started: false)
+        let revertedStarts = startedBefore.subtracting(startedAfter)
+        let revertedEnds = completedBefore.subtracting(completedAfter)
+        guard !revertedStarts.isEmpty || !revertedEnds.isEmpty else { return nil }
+        return UndoTimingImpact(
+            revertedSetStart: revertedStarts.max(),
+            revertedSetEnd: revertedEnds.max()
+        )
+    }
+
     @discardableResult
     public func undo() -> ApplyResult {
-        guard let last = events.last, last.payload != .matchConfigured else {
+        guard let remaining = eventsRemainingAfterUndo() else {
             return .blocked(errors: [.nothingToUndo])
+        }
+
+        // If we undid a setStarted, also fine. Rebuild from remaining.
+        replay(remaining)
+        return .success()
+    }
+
+    private func eventsRemainingAfterUndo() -> [MatchEvent]? {
+        guard let last = events.last, last.payload != .matchConfigured else {
+            return nil
         }
 
         var remaining = events
@@ -270,10 +305,26 @@ public final class MatchSession {
         while let tail = remaining.last, isDerived(tail) {
             remaining.removeLast()
         }
+        return remaining
+    }
 
-        // If we undid a setStarted, also fine. Rebuild from remaining.
-        replay(remaining)
-        return .success()
+    private func setIndexes(in source: [MatchEvent], started: Bool) -> Set<Int> {
+        var indexes: Set<Int> = []
+        var currentSet: Int?
+        for event in source {
+            switch event.payload {
+            case let .setStarted(setIndex, _, _, _, _):
+                currentSet = setIndex
+                if started { indexes.insert(setIndex) }
+            case .setCompleted:
+                if !started, let currentSet {
+                    indexes.insert(currentSet)
+                }
+            default:
+                break
+            }
+        }
+        return indexes
     }
 
     @discardableResult

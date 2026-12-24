@@ -1,21 +1,14 @@
 import SwiftUI
 import ShankioCore
 
-private enum LineupTeamTab: String, CaseIterable, Identifiable {
-    case home
-    case away
-
-    var id: String { rawValue }
-}
-
 struct LineupEntryView: View {
     let config: MatchConfig
+    let setIndex: Int
     let suggestedFirstServer: TeamSide
     var onStart: (RotationLineup, RotationLineup, TeamSide) -> Void
 
     @State private var homeSlots: [UUID?] = Array(repeating: nil, count: 6)
     @State private var awaySlots: [UUID?] = Array(repeating: nil, count: 6)
-    @State private var selectedTab: LineupTeamTab = .home
     @State private var firstServer: TeamSide = .home
     @State private var error: String?
 
@@ -29,29 +22,9 @@ struct LineupEntryView: View {
                         .foregroundStyle(ShankioTheme.textSecondary)
                 }
 
-                Picker("Team", selection: $selectedTab) {
-                    Text(config.home.name).tag(LineupTeamTab.home)
-                    Text(config.away.name).tag(LineupTeamTab.away)
-                }
-                .pickerStyle(.segmented)
-
-                Group {
-                    switch selectedTab {
-                    case .home:
-                        EditableCourtLineupView(
-                            team: config.home,
-                            slots: $homeSlots,
-                            servesFirst: firstServer == .home
-                        )
-                        servesFirstControl(for: .home, name: config.home.name)
-                    case .away:
-                        EditableCourtLineupView(
-                            team: config.away,
-                            slots: $awaySlots,
-                            servesFirst: firstServer == .away
-                        )
-                        servesFirstControl(for: .away, name: config.away.name)
-                    }
+                HStack(alignment: .top, spacing: 16) {
+                    lineupColumn(team: config.home, slots: $homeSlots, side: .home)
+                    lineupColumn(team: config.away, slots: $awaySlots, side: .away)
                 }
 
                 if let error {
@@ -70,8 +43,32 @@ struct LineupEntryView: View {
             firstServer = suggestedFirstServer
             homeSlots = defaultSlots(config.home)
             awaySlots = defaultSlots(config.away)
-            selectedTab = suggestedFirstServer == .away ? .away : .home
         }
+    }
+
+    private func lineupColumn(team: Team, slots: Binding<[UUID?]>, side: TeamSide) -> some View {
+        VStack(spacing: 12) {
+            EditableCourtLineupView(
+                team: team,
+                slots: slots,
+                servesFirst: firstServer == side
+            )
+            if choosesFirstServer {
+                servesFirstControl(for: side, name: team.name)
+            } else if firstServer == side {
+                Text("\(team.name) serves first this set")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ShankioTheme.amber)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var choosesFirstServer: Bool {
+        setIndex == 1 || setIndex == 5
     }
 
     private func servesFirstControl(for side: TeamSide, name: String) -> some View {

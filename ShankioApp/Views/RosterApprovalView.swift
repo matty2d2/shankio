@@ -1,7 +1,8 @@
 import SwiftUI
+import UIKit
 import ShankioCore
 
-enum RosterApprovalRole: String, Identifiable {
+enum RosterApprovalRole: String, Identifiable, CaseIterable {
     case homeCaptain
     case homeCoach
     case awayCaptain
@@ -9,97 +10,184 @@ enum RosterApprovalRole: String, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    func title(home: String, away: String) -> String {
         switch self {
-        case .homeCaptain: return "Home team captain"
-        case .homeCoach: return "Home team coach"
-        case .awayCaptain: return "Away team captain"
-        case .awayCoach: return "Away team coach"
+        case .homeCaptain: return "Home team: \(home) captain"
+        case .homeCoach: return "Home team: \(home) coach"
+        case .awayCaptain: return "Away team: \(away) captain"
+        case .awayCoach: return "Away team: \(away) coach"
         }
     }
 }
 
-struct RosterApprovalView: View {
-    let role: RosterApprovalRole
+struct RosterApprovalStepView: View {
     let config: MatchConfig
-    var onApprove: (Data) -> Void
+    let homeLabel: String
+    let awayLabel: String
+    @Binding var homeStaff: TeamStaff
+    @Binding var awayStaff: TeamStaff
 
-    @Environment(\.dismiss) private var dismiss
     @State private var sheetImage: UIImage?
-    @State private var strokes: [[CGPoint]] = []
-    @State private var padSize: CGSize = CGSize(width: 320, height: 140)
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                Text("Check the filled players, officials, and signatures on the scoresheet, then sign below.")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Check the filled roster, then collect each captain and coach signature.")
                     .font(.subheadline)
                     .foregroundStyle(ShankioTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
 
-                Group {
-                    if let sheetImage {
-                        Image(uiImage: sheetImage)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(8)
-                    } else {
-                        ProgressView("Preparing scoresheet")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack {
+                    Spacer(minLength: 0)
+                    Group {
+                        if let sheetImage {
+                            Image(uiImage: sheetImage)
+                                .resizable()
+                                .scaledToFit()
+                                .containerRelativeFrame(.horizontal) { width, _ in width / 3 }
+                                .padding(8)
+                        } else {
+                            ProgressView("Preparing scoresheet")
+                                .containerRelativeFrame(.horizontal) { width, _ in width / 3 }
+                                .frame(minHeight: 240)
+                        }
+                    }
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                    Spacer(minLength: 0)
+                }
+
+                signatureRow(.homeCaptain, .awayCaptain)
+                signatureRow(.homeCoach, .awayCoach)
+            }
+            .padding()
+        }
+        .onAppear(perform: refreshPreview)
+        .onChange(of: homeStaff) { _, _ in
+            refreshPreview()
+        }
+        .onChange(of: awayStaff) { _, _ in
+            refreshPreview()
+        }
+    }
+
+    private func signatureRow(_ left: RosterApprovalRole, _ right: RosterApprovalRole) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            signatureSection(left)
+            Rectangle()
+                .fill(Color.white.opacity(0.28))
+                .frame(width: 1.5)
+                .padding(.vertical, 2)
+            signatureSection(right)
+        }
+    }
+
+    private func signatureSection(_ role: RosterApprovalRole) -> some View {
+        ApprovalSignatureSection(
+            title: role.title(home: homeLabel, away: awayLabel),
+            signedPNG: signature(for: role),
+            onApprove: { data in
+                setSignature(data, for: role)
+            },
+            onClearApproved: {
+                setSignature(nil, for: role)
+            }
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func signature(for role: RosterApprovalRole) -> Data? {
+        switch role {
+        case .homeCaptain: return homeStaff.captainSignaturePNG
+        case .homeCoach: return homeStaff.coachSignaturePNG
+        case .awayCaptain: return awayStaff.captainSignaturePNG
+        case .awayCoach: return awayStaff.coachSignaturePNG
+        }
+    }
+
+    private func setSignature(_ data: Data?, for role: RosterApprovalRole) {
+        switch role {
+        case .homeCaptain: homeStaff.captainSignaturePNG = data
+        case .homeCoach: homeStaff.coachSignaturePNG = data
+        case .awayCaptain: awayStaff.captainSignaturePNG = data
+        case .awayCoach: awayStaff.coachSignaturePNG = data
+        }
+    }
+
+    private func refreshPreview() {
+        sheetImage = PDFExporter.approvalRosterImage(config: config)
+    }
+}
+
+private struct ApprovalSignatureSection: View {
+    let title: String
+    let signedPNG: Data?
+    var onApprove: (Data) -> Void
+    var onClearApproved: () -> Void
+
+    @State private var strokes: [[CGPoint]] = []
+    @State private var padSize = CGSize(width: 320, height: 140)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 2) {
+                Text(title)
+                Text("*")
+                    .foregroundStyle(ShankioTheme.amber)
+                Spacer()
+                if signedPNG != nil, strokes.isEmpty {
+                    Text("Signed")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ShankioTheme.success)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+
+            ZStack {
+                SignaturePadView(strokes: $strokes)
+                if strokes.isEmpty, let signedPNG, let image = UIImage(data: signedPNG) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(height: 140)
+            .overlay(
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { padSize = proxy.size }
+                        .onChange(of: proxy.size) { _, size in
+                            padSize = size
+                        }
+                }
+                .allowsHitTesting(false)
+            )
+
+            HStack(spacing: 12) {
+                Button("Clear") {
+                    strokes = []
+                    if signedPNG != nil {
+                        onClearApproved()
                     }
                 }
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal)
+                .buttonStyle(.bordered)
+                .disabled(strokes.isEmpty && signedPNG == nil)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Sign here")
-                            .font(.headline)
-                        Spacer()
-                        Button("Clear") { strokes = [] }
-                            .disabled(strokes.isEmpty)
-                    }
-                    SignaturePadView(strokes: $strokes)
-                        .frame(height: 140)
-                        .overlay(
-                            GeometryReader { proxy in
-                                Color.clear
-                                    .onAppear { padSize = proxy.size }
-                                    .onChange(of: proxy.size) { _, size in
-                                        padSize = size
-                                    }
-                            }
-                            .allowsHitTesting(false)
-                        )
+                Button("Approve") {
+                    approve()
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-            }
-            .padding(.top, 8)
-            .shankioScreen()
-            .navigationTitle(role.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Approve") { approve() }
-                        .fontWeight(.semibold)
-                        .disabled(strokes.allSatisfy { $0.count < 2 })
-                }
-            }
-            .onAppear {
-                sheetImage = PDFExporter.approvalRosterImage(config: config)
+                .buttonStyle(.borderedProminent)
+                .tint(ShankioTheme.amber)
+                .disabled(strokes.allSatisfy { $0.count < 2 })
             }
         }
+        .padding(12)
+        .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func approve() {
         guard let data = SignaturePadView.pngData(strokes: strokes, size: padSize) else { return }
         onApprove(data)
-        dismiss()
+        strokes = []
     }
 }

@@ -33,6 +33,7 @@ final class MatchController {
     var banner: String?
     var toast: String?
     var pendingServerConfirmation: TeamSide?
+    var pendingUndoConfirmation: UndoTimingImpact?
     var confirmedServer: UUID?
 
     private var modelContext: ModelContext?
@@ -146,6 +147,20 @@ final class MatchController {
         awardPoint(to: team, ignoreWarnings: true)
     }
 
+    func requestUndo() {
+        guard let session else { return }
+        if let impact = session.undoTimingImpact {
+            pendingUndoConfirmation = impact
+            return
+        }
+        undo()
+    }
+
+    func confirmPendingUndo() {
+        pendingUndoConfirmation = nil
+        undo()
+    }
+
     func undo() {
         guard let session else { return }
         let undone = lastUndoableEvent(in: session)
@@ -158,6 +173,20 @@ final class MatchController {
             let detail = actionDescription(undone.payload, config: session.config)
             showToast("Undid \(detail.prefix(1).lowercased())\(detail.dropFirst())")
         }
+    }
+
+    var pendingUndoMessage: String {
+        guard let impact = pendingUndoConfirmation else { return "" }
+        if let start = impact.revertedSetStart, let end = impact.revertedSetEnd {
+            return "This will undo the start of set \(start) and the end of set \(end), which changes the start and end times on the scoresheet."
+        }
+        if let start = impact.revertedSetStart {
+            return "This will undo the start of set \(start), which changes the start time on the scoresheet."
+        }
+        if let end = impact.revertedSetEnd {
+            return "This will undo the end of set \(end), which changes the end time on the scoresheet."
+        }
+        return "This will change the set times on the scoresheet."
     }
 
     func updateRemarks(_ remarks: String) {

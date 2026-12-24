@@ -40,7 +40,7 @@ struct OfficialSignOffView: View {
 
             HStack(spacing: 12) {
                 Button("Undo last action") {
-                    controller.undo()
+                    controller.requestUndo()
                 }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -58,6 +58,7 @@ struct OfficialSignOffView: View {
             .padding(.bottom, 8)
         }
         .padding(.top, 8)
+        .undoTimingConfirmation(controller)
         .onAppear {
             remarks = ScoresheetRemarks.clamped(controller.config?.remarks ?? "")
             refreshPreview()

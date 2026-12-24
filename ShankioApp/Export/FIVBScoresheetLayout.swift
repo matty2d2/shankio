@@ -417,13 +417,15 @@ enum FIVBScoresheetLayout {
     private static func rosterRowCenter(_ row: Int) -> CGFloat {
         let centers: [CGFloat] = [
             482.25, 495.00, 507.75, 520.25, 532.75, 545.25,
-            557.25, 569.25, 582.00, 594.75, 607.50, 620.25
+            557.25, 569.25, 582.00, 594.75, 607.50, 620.25,
+            632.93, 645.62
         ]
         return centers[max(0, min(row, centers.count - 1))]
     }
 
+    /// OFFICIALS rows: C 695.78–707.80, AC1 707.80–719.47, AC2 719.47–731.14, T 731.14–743.16, M 743.16–755.19.
     static func officialNamePoint(teamA: Bool, row: Int) -> CGPoint {
-        let ys: [CGFloat] = [713.5, 725.2, 737.0, 749.0, 760.3]
+        let ys: [CGFloat] = [701.79, 713.64, 725.31, 737.15, 749.18]
         let y = ys[max(0, min(row, ys.count - 1))]
         return CGPoint(x: teamA ? 932 : 1056, y: y)
     }
