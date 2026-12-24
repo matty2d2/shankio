@@ -1,10 +1,9 @@
 import SwiftUI
+import UIKit
 import ShankioCore
 
 struct MatchSetupView: View {
     @Bindable var controller: MatchController
-    var isPad: Bool
-    var mode: AppMode
     @Binding var path: NavigationPath
 
     @State private var step: SetupStep = .teams
@@ -118,9 +117,7 @@ struct MatchSetupView: View {
         }
     }
 
-    private var visibleSteps: [SetupStep] {
-        requiresScoresheetApproval ? SetupStep.allCases : [.teams, .home, .away]
-    }
+    private var visibleSteps: [SetupStep] { SetupStep.allCases }
 
     private var stepHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -183,19 +180,15 @@ struct MatchSetupView: View {
 
                 setupCard(title: "Format") {
                     twoColumns {
-                        Toggle("Beach rules", isOn: $beach)
+                        setupToggle("Beach rules", isOn: $beach)
                     } right: {
-                        Toggle("Best of 5", isOn: $bestOfFive)
-                            .disabled(beach)
+                        matchFormatPicker
                     }
                     if !beach {
                         twoColumns {
-                            Picker("Substitutions per set", selection: $substitutions) {
-                                Text("6 · FIVB 2025–28").tag(6)
-                                Text("8 · 2026 test").tag(8)
-                            }
+                            substitutionsPicker
                         } right: {
-                            Toggle("Allow libero serving (domestic)", isOn: $liberoServing)
+                            setupToggle("Allow libero serving (domestic)", isOn: $liberoServing)
                         }
                     }
                 }
@@ -315,46 +308,7 @@ struct MatchSetupView: View {
     }
 
     private func playerRow(_ player: Binding<Player>, placeholder: String, required: Bool) -> some View {
-        let nameRequired = required || player.wrappedValue.jerseyNumber > 0
-        return VStack(alignment: .leading, spacing: 6) {
-            if required {
-                requiredLabel(placeholder)
-                    .font(.caption.weight(.semibold))
-            } else {
-                Text(placeholder)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if required {
-                        requiredLabel("Shirt")
-                            .font(.caption2)
-                    } else {
-                        Text("Shirt")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    TextField("No.", text: jerseyText(player))
-                        .keyboardType(.numberPad)
-                        .frame(width: 52)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    if nameRequired {
-                        requiredLabel("Name")
-                            .font(.caption2)
-                    } else {
-                        Text("Name")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    TextField("Player name", text: player.displayName)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        PlayerSetupRow(player: player, placeholder: placeholder, required: required)
     }
 
     private func teamStaffSection(title: String, players: [Player], staff: Binding<TeamStaff>) -> some View {
@@ -362,7 +316,7 @@ struct MatchSetupView: View {
             twoColumns {
                 captainPicker(players: players, staff: staff)
             } right: {
-                labeledField("Team coach", text: staff.coach, required: requiresScoresheetApproval)
+                labeledField("Team coach", text: staff.coach, required: true)
             }
             twoColumns {
                 labeledField("Assistant coach 1", text: staff.assistantCoach1)
@@ -378,21 +332,24 @@ struct MatchSetupView: View {
     }
 
     private func captainPicker(players: [Player], staff: Binding<TeamStaff>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if requiresScoresheetApproval {
+        let selected = staff.wrappedValue.captainId.flatMap { id in
+            filledPlayers(players).first(where: { $0.id == id }).map(captainLabel)
+        } ?? "Select captain"
+        return Menu {
+            Button("Select captain") { staff.wrappedValue.captainId = nil }
+            ForEach(filledPlayers(players)) { player in
+                Button(captainLabel(player)) { staff.wrappedValue.captainId = player.id }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
                 requiredLabel("Team captain")
-            } else {
-                Text("Team captain")
+                    .foregroundStyle(ShankioTheme.textPrimary)
+                menuValue(selected)
             }
-            Picker("Team captain", selection: staff.captainId) {
-                Text("Select captain").tag(Optional<UUID>.none)
-                ForEach(filledPlayers(players)) { player in
-                    Text(captainLabel(player)).tag(Optional(player.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -427,47 +384,103 @@ struct MatchSetupView: View {
     }
 
     private func labeledField(_ title: String, text: Binding<String>, required: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if required {
-                requiredLabel(title)
-            } else {
-                Text(title)
-            }
-            TextField(title, text: text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SetupTextField(title: title, text: text, required: required)
     }
 
     private func labeledCodeField(_ title: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            requiredLabel(title)
-            TextField("ABC", text: text)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .onChange(of: text.wrappedValue) { _, value in
-                    text.wrappedValue = sanitizedCode(value)
-                }
+        SetupTextField(
+            title: title,
+            text: text,
+            required: true,
+            placeholder: "ABC",
+            autocapitalization: .characters,
+            autocorrectionDisabled: true,
+            sanitize: sanitizedCode
+        )
+    }
+
+    private var matchFormatPicker: some View {
+        Menu {
+            Button("Best of 5") { bestOfFive = true }
+            Button("Best of 3") { bestOfFive = false }
+        } label: {
+            HStack(spacing: 8) {
+                requiredLabel("Match format")
+                    .foregroundStyle(ShankioTheme.textPrimary)
+                Spacer(minLength: 8)
+                menuValue(bestOfFive ? "Best of 5" : "Best of 3")
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(beach)
+    }
+
+    private var substitutionsPicker: some View {
+        Menu {
+            Button("6 · FIVB 2025–28") { substitutions = 6 }
+            Button("8 · 2026 test") { substitutions = 8 }
+        } label: {
+            HStack(spacing: 8) {
+                Text("Substitutions per set")
+                    .foregroundStyle(ShankioTheme.textPrimary)
+                Spacer(minLength: 8)
+                menuValue(substitutions == 8 ? "8 · 2026 test" : "6 · FIVB 2025–28")
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var categoryPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Men / Women / Mixed")
-            Picker("Men / Women / Mixed", selection: $category) {
-                Text("Not selected").tag(Optional<MatchCategory>.none)
-                ForEach(MatchCategory.allCases) { item in
-                    Text(item.title).tag(Optional(item))
-                }
+        Menu {
+            Button("Not selected") { category = nil }
+            ForEach(MatchCategory.allCases) { item in
+                Button(item.title) { category = item }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Men / Women / Mixed")
+                    .foregroundStyle(ShankioTheme.textPrimary)
+                menuValue(category?.title ?? "Not selected")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func setupToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Text(title)
+                    .foregroundStyle(ShankioTheme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuValue(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .foregroundStyle(ShankioTheme.amber)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(ShankioTheme.amber)
+        }
     }
 
     private func requiredLabel(_ title: String) -> some View {
@@ -476,10 +489,6 @@ struct MatchSetupView: View {
             Text("*")
                 .foregroundStyle(ShankioTheme.amber)
         }
-    }
-
-    private var requiresScoresheetApproval: Bool {
-        isPad && mode == .scorekeeper
     }
 
     private var canStart: Bool {
@@ -492,12 +501,10 @@ struct MatchSetupView: View {
             return teamsIssue
         case .home:
             if let issue = rosterIssue(homePlayers, team: homeLabel) { return issue }
-            if requiresScoresheetApproval { return staffIssue(homeStaff, team: homeLabel) }
-            return nil
+            return staffIssue(homeStaff, team: homeLabel)
         case .away:
             if let issue = rosterIssue(awayPlayers, team: awayLabel) { return issue }
-            if requiresScoresheetApproval { return staffIssue(awayStaff, team: awayLabel) }
-            return nil
+            return staffIssue(awayStaff, team: awayLabel)
         case .officials:
             return officialsIssue
         case .approval:
@@ -534,14 +541,12 @@ struct MatchSetupView: View {
         if let issue = teamsIssue { return issue }
         if let issue = rosterIssue(homePlayers, team: homeLabel) { return issue }
         if let issue = rosterIssue(awayPlayers, team: awayLabel) { return issue }
-        if requiresScoresheetApproval {
-            if let issue = staffIssue(homeStaff, team: homeLabel) { return issue }
-            if let issue = staffIssue(awayStaff, team: awayLabel) { return issue }
-            if let issue = officialsIssue { return issue }
-            if homeStaff.captainSignaturePNG == nil || homeStaff.coachSignaturePNG == nil
-                || awayStaff.captainSignaturePNG == nil || awayStaff.coachSignaturePNG == nil {
-                return "Home and away captains and coaches must approve the scoresheet."
-            }
+        if let issue = staffIssue(homeStaff, team: homeLabel) { return issue }
+        if let issue = staffIssue(awayStaff, team: awayLabel) { return issue }
+        if let issue = officialsIssue { return issue }
+        if homeStaff.captainSignaturePNG == nil || homeStaff.coachSignaturePNG == nil
+            || awayStaff.captainSignaturePNG == nil || awayStaff.coachSignaturePNG == nil {
+            return "Home and away captains and coaches must approve the scoresheet."
         }
         return nil
     }
@@ -680,18 +685,6 @@ struct MatchSetupView: View {
         return "\(role) #\(player.jerseyNumber) \(player.displayName)"
     }
 
-    private func jerseyText(_ player: Binding<Player>) -> Binding<String> {
-        Binding(
-            get: {
-                player.wrappedValue.jerseyNumber > 0 ? String(player.wrappedValue.jerseyNumber) : ""
-            },
-            set: { value in
-                let digits = String(value.filter(\.isNumber).prefix(2))
-                player.wrappedValue.jerseyNumber = Int(digits) ?? 0
-            }
-        )
-    }
-
     private func sanitizedCode(_ value: String) -> String {
         String(value.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(3))
     }
@@ -727,6 +720,142 @@ struct MatchSetupView: View {
         players.append(Player(jerseyNumber: 0, displayName: "", isLibero: true))
         players.append(Player(jerseyNumber: 0, displayName: "", isLibero: true))
         return players
+    }
+}
+
+private struct SetupTextField: View {
+    let title: String
+    @Binding var text: String
+    var required = false
+    var placeholder: String? = nil
+    var labelFont: Font = .body
+    var keyboard: UIKeyboardType = .default
+    var autocapitalization: TextInputAutocapitalization = .sentences
+    var autocorrectionDisabled = false
+    var sanitize: ((String) -> String)? = nil
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            label
+                .font(labelFont)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
+            TextField(placeholder ?? title, text: $text)
+                .focused($focused)
+                .keyboardType(keyboard)
+                .textInputAutocapitalization(autocapitalization)
+                .autocorrectionDisabled(autocorrectionDisabled)
+                .onChange(of: text) { _, value in
+                    guard let sanitize else { return }
+                    let cleaned = sanitize(value)
+                    if cleaned != value {
+                        text = cleaned
+                    }
+                }
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if required {
+            HStack(spacing: 2) {
+                Text(title)
+                Text("*")
+                    .foregroundStyle(ShankioTheme.amber)
+            }
+        } else {
+            Text(title)
+        }
+    }
+}
+
+private struct PlayerSetupRow: View {
+    @Binding var player: Player
+    let placeholder: String
+    let required: Bool
+
+    @FocusState private var focused: Field?
+
+    private enum Field: Hashable {
+        case shirt
+        case name
+    }
+
+    var body: some View {
+        let nameRequired = required || player.jerseyNumber > 0
+        VStack(alignment: .leading, spacing: 6) {
+            Group {
+                if required {
+                    requiredLabel(placeholder)
+                } else {
+                    Text(placeholder)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { focused = .name }
+
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Shirt", required: required)
+                        .onTapGesture { focused = .shirt }
+                    TextField("No.", text: jerseyText)
+                        .focused($focused, equals: .shirt)
+                        .keyboardType(.numberPad)
+                        .frame(width: 52)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    fieldLabel("Name", required: nameRequired)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onTapGesture { focused = .name }
+                    TextField("Player name", text: $player.displayName)
+                        .focused($focused, equals: .name)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fieldLabel(_ title: String, required: Bool) -> some View {
+        Group {
+            if required {
+                requiredLabel(title)
+            } else {
+                Text(title)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption2)
+        .contentShape(Rectangle())
+    }
+
+    private func requiredLabel(_ title: String) -> some View {
+        HStack(spacing: 2) {
+            Text(title)
+            Text("*")
+                .foregroundStyle(ShankioTheme.amber)
+        }
+    }
+
+    private var jerseyText: Binding<String> {
+        Binding(
+            get: {
+                player.jerseyNumber > 0 ? String(player.jerseyNumber) : ""
+            },
+            set: { value in
+                let digits = String(value.filter(\.isNumber).prefix(2))
+                player.jerseyNumber = Int(digits) ?? 0
+            }
+        )
     }
 }
 

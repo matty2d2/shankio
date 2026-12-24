@@ -3,29 +3,6 @@ import SwiftData
 import SwiftUI
 import ShankioCore
 
-enum AppMode: String, CaseIterable, Identifiable {
-    case scorekeeper
-    case courtside
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .scorekeeper: return "Scorekeeper"
-        case .courtside: return "Courtside"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .scorekeeper:
-            return "Full iPad sheet: lineups, subs, libero, cards, log"
-        case .courtside:
-            return "Live scoring, server, undo, side-change alerts"
-        }
-    }
-}
-
 @Observable
 final class MatchController {
     var session: MatchSession?
@@ -34,12 +11,10 @@ final class MatchController {
     var toast: String?
     var pendingServerConfirmation: TeamSide?
     var pendingUndoConfirmation: UndoTimingImpact?
-    var confirmedServer: UUID?
 
     private var modelContext: ModelContext?
     private var savedMatch: SavedMatch?
     private var toastDismissTask: Task<Void, Never>?
-    private let mirror: ScoreboardMirroring = NoOpScoreboardMirror()
 
     var state: MatchState? { session?.state }
     var config: MatchConfig? { session?.config }
@@ -53,7 +28,6 @@ final class MatchController {
         self.session = session
         refreshObservation()
         persist()
-        publishMirror()
     }
 
     func forgetIfLoaded(_ saved: SavedMatch) {
@@ -64,7 +38,6 @@ final class MatchController {
         banner = nil
         toast = nil
         pendingServerConfirmation = nil
-        confirmedServer = nil
     }
 
     func load(_ saved: SavedMatch) {
@@ -75,7 +48,6 @@ final class MatchController {
             savedMatch = saved
             banner = nil
             refreshObservation()
-            publishMirror()
         } catch {
             session = nil
             savedMatch = nil
@@ -99,38 +71,10 @@ final class MatchController {
         handle(lastResult)
     }
 
-    func startCourtsideSetIfNeeded() {
-        guard let session else { return }
-        if session.state.phase == .awaitingLineup {
-            startCourtsideSet()
-        }
-    }
-
-    func continueCourtsideAfterSideChange() {
-        guard let session, session.state.phase == .setBreak else { return }
-        if session.state.pendingSideChange != nil {
-            _ = session.acknowledgeSideChange()
-        }
-        startCourtsideSet()
-    }
-
-    private func startCourtsideSet() {
-        guard let session else { return }
-        let home = MatchFactory.startingLineup(for: session.config.home)
-        let away = MatchFactory.startingLineup(for: session.config.away)
-        lastResult = session.startSet(
-            lineupHome: home,
-            lineupAway: away,
-            firstServer: session.state.suggestedFirstServer
-        )
-        handle(lastResult)
-    }
-
     func awardPoint(to team: TeamSide, ignoreWarnings: Bool = false) {
         guard let session else { return }
         let result = session.awardRally(
             to: team,
-            confirmedServer: confirmedServer,
             ignoreWarnings: ignoreWarnings
         )
         if !result.applied && !result.warnings.isEmpty {
@@ -139,7 +83,6 @@ final class MatchController {
             banner = warningText(result.warnings)
             return
         }
-        confirmedServer = nil
         handle(result)
         if session.state.phase == .setBreak || session.state.phase == .complete {
             // keep banner from side-change / completion
@@ -257,16 +200,6 @@ final class MatchController {
         handle(session.acknowledgeSideChange())
     }
 
-    func csv() -> String {
-        guard let session else { return "" }
-        return ScoresheetExporter.csv(config: session.config, events: session.events)
-    }
-
-    func plainText() -> String {
-        guard let session else { return "" }
-        return ScoresheetExporter.plainTextScoresheet(config: session.config, events: session.events)
-    }
-
     private func refreshObservation() {
         guard let current = session else { return }
         session = current
@@ -290,7 +223,6 @@ final class MatchController {
             banner = nil
         }
         persist()
-        publishMirror()
     }
 
     private func persist() {
@@ -306,20 +238,6 @@ final class MatchController {
             try modelContext.save()
         } catch {
             banner = "Could not save match locally."
-        }
-    }
-
-    private func publishMirror() {
-        guard let session, let set = session.state.currentSet else { return }
-        mirror.publish(
-            homeName: session.config.home.name,
-            awayName: session.config.away.name,
-            homeScore: set.scoreHome,
-            awayScore: set.scoreAway,
-            serving: set.servingTeam
-        )
-        if session.state.phase == .complete {
-            mirror.end()
         }
     }
 

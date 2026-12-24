@@ -6,7 +6,6 @@ struct CourtDiagramView: View {
     let lineup: RotationLineup
     let serving: Bool
     let liberoId: UUID?
-    var compact: Bool = false
     var showsJersey: Bool = false
     var captainId: UUID? = nil
     var onPlayerTap: ((UUID) -> Void)? = nil
@@ -15,7 +14,7 @@ struct CourtDiagramView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(team.name)
-                    .font(compact ? .headline : .title3.weight(.semibold))
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
                 if serving {
                     Text("SERVING")
@@ -64,12 +63,12 @@ struct CourtDiagramView: View {
                     jerseyNumber: player?.jerseyNumber,
                     name: player?.displayName ?? "",
                     highlighted: isServer,
-                    width: compact ? 58 : 72,
-                    height: compact ? 58 : 72
+                    width: 72,
+                    height: 72
                 )
             } else {
                 Text(player.map { "\($0.jerseyNumber)" } ?? "–")
-                    .font(compact ? .title3.bold() : .title.bold())
+                    .font(.title.bold())
             }
             if isLibero {
                 Text("L")
@@ -77,7 +76,7 @@ struct CourtDiagramView: View {
                     .foregroundStyle(ShankioTheme.amber)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: showsJersey ? (compact ? 96 : 112) : (compact ? 56 : 72))
+        .frame(maxWidth: .infinity, minHeight: showsJersey ? 112 : 72)
         .background(isServer ? ShankioTheme.amber.opacity(0.25) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)

@@ -2,8 +2,7 @@
 
 Offline indoor volleyball scoring for iPad and iPhone.
 
-- **iPad Scorekeeper**: lineups, rotation, substitutions, libero, time-outs, cards, match log, PDF/CSV export
-- **iPad / iPhone Courtside**: large point buttons, server badge, undo, side-change alerts
+- **Scorekeeper**: lineups, rotation, substitutions, libero, time-outs, cards, match log, PDF/CSV export
 
 ## Requirements
 

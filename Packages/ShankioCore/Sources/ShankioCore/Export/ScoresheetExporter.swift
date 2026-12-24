@@ -263,15 +263,3 @@ public enum MatchFactory {
         )
     }
 }
-
-/// Optional courtside mirroring. Live Activity ships behind this protocol.
-public protocol ScoreboardMirroring: Sendable {
-    func publish(homeName: String, awayName: String, homeScore: Int, awayScore: Int, serving: TeamSide)
-    func end()
-}
-
-public struct NoOpScoreboardMirror: ScoreboardMirroring {
-    public init() {}
-    public func publish(homeName: String, awayName: String, homeScore: Int, awayScore: Int, serving: TeamSide) {}
-    public func end() {}
-}
