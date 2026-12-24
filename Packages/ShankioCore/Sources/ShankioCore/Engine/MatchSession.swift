@@ -26,6 +26,14 @@ public final class MatchSession {
         }
     }
 
+    public var resolvedTeamASide: TeamSide {
+        config.resolvedTeamASide(from: events)
+    }
+
+    public func designation(for side: TeamSide) -> String {
+        side == resolvedTeamASide ? "A" : "B"
+    }
+
     public var canUndo: Bool {
         events.contains { event in
             switch event.payload {

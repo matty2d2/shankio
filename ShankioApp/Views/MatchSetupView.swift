@@ -8,6 +8,8 @@ struct MatchSetupView: View {
     @Binding var path: NavigationPath
 
     @State private var step: SetupStep = .teams
+    @State private var competitionName = ""
+    @State private var category: MatchCategory?
     @State private var homeName = ""
     @State private var awayName = ""
     @State private var homeCode = ""
@@ -22,13 +24,18 @@ struct MatchSetupView: View {
     @State private var bestOfFive = true
     @State private var beach = false
     @State private var liberoServing = false
-    @State private var homeStartsLeft = true
+    @State private var previewDocument: ExportedDocument?
+    @State private var previewError: String?
 
     var body: some View {
         VStack(spacing: 0) {
             stepHeader
             if step == .approval {
                 approvalPage
+                    .id(step)
+            } else if step == .teams {
+                teamsPage
+                    .id(step)
             } else {
                 Form {
                     stepContent
@@ -41,12 +48,37 @@ struct MatchSetupView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
+                .id(step)
             }
             stepControls
         }
         .shankioScreen()
+        .dismissKeyboardOnOutsideTap()
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    previewScoresheet()
+                } label: {
+                    Image(systemName: "eye")
+                }
+                .accessibilityLabel("Preview scoresheet")
+            }
+        }
+        .sheet(item: $previewDocument) { document in
+            DocumentPreviewSheet(document: document) {
+                previewDocument = nil
+            }
+        }
+        .alert("Preview failed", isPresented: Binding(
+            get: { previewError != nil },
+            set: { if !$0 { previewError = nil } }
+        )) {
+            Button("OK", role: .cancel) { previewError = nil }
+        } message: {
+            Text(previewError ?? "The scoresheet could not be prepared.")
+        }
         .onChange(of: beach) { _, isBeach in
             if isBeach {
                 bestOfFive = false
@@ -77,6 +109,12 @@ struct MatchSetupView: View {
             homeStaff.coachSignaturePNG = nil
             awayStaff.captainSignaturePNG = nil
             awayStaff.coachSignaturePNG = nil
+        }
+        .onChange(of: homeName) { oldName, newName in
+            syncAutoCode(from: oldName, to: newName, code: $homeCode)
+        }
+        .onChange(of: awayName) { oldName, newName in
+            syncAutoCode(from: oldName, to: newName, code: $awayCode)
         }
     }
 
@@ -109,7 +147,7 @@ struct MatchSetupView: View {
     private var stepContent: some View {
         switch step {
         case .teams:
-            teamsStep
+            EmptyView()
         case .home:
             teamRosterSection(title: "Home team: \(homeLabel)", players: $homePlayers)
             teamStaffSection(title: "Home team: \(homeLabel) staff", players: homePlayers, staff: $homeStaff)
@@ -123,41 +161,68 @@ struct MatchSetupView: View {
         }
     }
 
-    private var teamsStep: some View {
-        Group {
-            Section("Teams") {
-                twoColumns {
-                    labeledField("Home team", text: $homeName, required: true)
-                } right: {
-                    labeledField("Away team", text: $awayName, required: true)
-                }
-                twoColumns {
-                    labeledCodeField("Home code", text: $homeCode)
-                } right: {
-                    labeledCodeField("Away code", text: $awayCode)
-                }
-                Toggle("Home starts on the left", isOn: $homeStartsLeft)
-            }
-
-            Section("Format") {
-                twoColumns {
-                    Toggle("Beach rules", isOn: $beach)
-                } right: {
-                    Toggle("Best of 5", isOn: $bestOfFive)
-                        .disabled(beach)
-                }
-                if !beach {
+    private var teamsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                setupCard(title: "Match") {
                     twoColumns {
-                        Picker("Substitutions per set", selection: $substitutions) {
-                            Text("6 · FIVB 2025–28").tag(6)
-                            Text("8 · 2026 test").tag(8)
-                        }
+                        labeledField("Name of the Competition", text: $competitionName, required: true)
                     } right: {
-                        Toggle("Allow libero serving (domestic)", isOn: $liberoServing)
+                        categoryPicker
                     }
                 }
+
+                HStack(alignment: .top, spacing: 16) {
+                    setupCard(title: "Home Team") {
+                        teamNameAndCode(name: $homeName, code: $homeCode)
+                    }
+                    setupCard(title: "Away Team") {
+                        teamNameAndCode(name: $awayName, code: $awayCode)
+                    }
+                }
+
+                setupCard(title: "Format") {
+                    twoColumns {
+                        Toggle("Beach rules", isOn: $beach)
+                    } right: {
+                        Toggle("Best of 5", isOn: $bestOfFive)
+                            .disabled(beach)
+                    }
+                    if !beach {
+                        twoColumns {
+                            Picker("Substitutions per set", selection: $substitutions) {
+                                Text("6 · FIVB 2025–28").tag(6)
+                                Text("8 · 2026 test").tag(8)
+                            }
+                        } right: {
+                            Toggle("Allow libero serving (domestic)", isOn: $liberoServing)
+                        }
+                    }
+                }
+
+                if let currentIssue {
+                    Text(currentIssue)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .padding()
         }
+    }
+
+    private func setupCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ShankioTheme.textSecondary)
+            VStack(alignment: .leading, spacing: 12) {
+                content()
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var officialsStep: some View {
@@ -339,13 +404,26 @@ struct MatchSetupView: View {
         HStack(alignment: .top, spacing: 14) {
             left()
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Rectangle()
-                .fill(Color.white.opacity(0.28))
-                .frame(width: 1.5)
-                .padding(.vertical, 2)
+            columnDivider
             right()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func teamNameAndCode(name: Binding<String>, code: Binding<String>) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            labeledField("Name", text: name, required: true)
+            columnDivider
+            labeledCodeField("Code", text: code)
+                .frame(width: 72, alignment: .leading)
+        }
+    }
+
+    private var columnDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.28))
+            .frame(width: 1.5)
+            .padding(.vertical, 2)
     }
 
     private func labeledField(_ title: String, text: Binding<String>, required: Bool = false) -> some View {
@@ -371,6 +449,22 @@ struct MatchSetupView: View {
                 .onChange(of: text.wrappedValue) { _, value in
                     text.wrappedValue = sanitizedCode(value)
                 }
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var categoryPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Men / Women / Mixed")
+            Picker("Men / Women / Mixed", selection: $category) {
+                Text("Not selected").tag(Optional<MatchCategory>.none)
+                ForEach(MatchCategory.allCases) { item in
+                    Text(item.title).tag(Optional(item))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
         }
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -412,6 +506,9 @@ struct MatchSetupView: View {
     }
 
     private var teamsIssue: String? {
+        if competitionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter the name of the competition."
+        }
         if homeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Enter the home team name."
         }
@@ -423,6 +520,12 @@ struct MatchSetupView: View {
         }
         if !Team.isValidCode(awayCode) {
             return "Away team needs a 3-character code."
+        }
+        if normalizedTeamName(homeName) == normalizedTeamName(awayName) {
+            return "Home and away team names must be unique."
+        }
+        if sanitizedCode(homeCode) == sanitizedCode(awayCode) {
+            return "Home and away team codes must be unique."
         }
         return nil
     }
@@ -481,11 +584,13 @@ struct MatchSetupView: View {
 
     private func goBack() {
         guard stepIndex > 0 else { return }
+        Keyboard.dismiss()
         step = visibleSteps[stepIndex - 1]
     }
 
     private func goNext() {
         guard currentIssue == nil, stepIndex + 1 < visibleSteps.count else { return }
+        Keyboard.dismiss()
         step = visibleSteps[stepIndex + 1]
     }
 
@@ -520,6 +625,21 @@ struct MatchSetupView: View {
         return nil
     }
 
+    private func previewScoresheet() {
+        Keyboard.dismiss()
+        previewError = nil
+        do {
+            let url = try PDFExporter.writePDF(config: draftConfig(), events: [])
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                previewError = "PDF file was not created."
+                return
+            }
+            previewDocument = ExportedDocument(url: url, title: url.deletingPathExtension().lastPathComponent)
+        } catch {
+            previewError = "PDF preview failed: \(error.localizedDescription)"
+        }
+    }
+
     private func start() {
         controller.startNewMatch(config: draftConfig())
         path.append(MatchRoute.live)
@@ -542,8 +662,9 @@ struct MatchSetupView: View {
                 staff: awayStaff
             ),
             preset: resolvedPreset(),
-            homeStartsOn: homeStartsLeft ? .left : .right,
-            officials: officials
+            officials: officials,
+            competitionName: competitionName.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: category
         )
     }
 
@@ -573,6 +694,21 @@ struct MatchSetupView: View {
 
     private func sanitizedCode(_ value: String) -> String {
         String(value.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(3))
+    }
+
+    private func autoCode(from name: String) -> String {
+        String(name.uppercased().filter(\.isLetter).prefix(3))
+    }
+
+    private func syncAutoCode(from oldName: String, to newName: String, code: Binding<String>) {
+        let current = sanitizedCode(code.wrappedValue)
+        if current.isEmpty || current == autoCode(from: oldName) {
+            code.wrappedValue = autoCode(from: newName)
+        }
+    }
+
+    private func normalizedTeamName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private func resolvedPreset() -> RulePreset {

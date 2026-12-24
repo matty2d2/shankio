@@ -6,7 +6,6 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var previewDocument: ExportedDocument?
-    @State private var shareDocument: ExportedDocument?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -36,26 +35,9 @@ struct ExportSheet: View {
                 }
             }
             .sheet(item: $previewDocument) { document in
-                NavigationStack {
-                    DocumentQuickLook(url: document.url)
-                        .ignoresSafeArea()
-                        .navigationTitle(document.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { previewDocument = nil }
-                            }
-                            ToolbarItem(placement: .primaryAction) {
-                                Button("Share") {
-                                    previewDocument = nil
-                                    shareDocument = document
-                                }
-                            }
-                        }
+                DocumentPreviewSheet(document: document) {
+                    previewDocument = nil
                 }
-            }
-            .sheet(item: $shareDocument) { document in
-                ActivityShareSheet(items: [document.url])
             }
         }
     }
@@ -66,26 +48,19 @@ struct ExportSheet: View {
             Text(title)
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 10) {
-                Button("Preview") {
-                    errorMessage = nil
-                    if let document = prepare() {
-                        previewDocument = document
-                    }
+            Button {
+                errorMessage = nil
+                if let document = prepare() {
+                    previewDocument = document
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ShankioTheme.amber)
-                .frame(maxWidth: .infinity, minHeight: 48)
-
-                Button("Share") {
-                    errorMessage = nil
-                    if let document = prepare() {
-                        shareDocument = document
-                    }
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, minHeight: 48)
+            } label: {
+                Image(systemName: "doc")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(ShankioTheme.amber)
+            .accessibilityLabel("Preview \(title)")
         }
         .padding()
         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 14))

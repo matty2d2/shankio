@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ShankioCore
 
 struct OfficialSignOffView: View {
@@ -6,58 +7,58 @@ struct OfficialSignOffView: View {
 
     @State private var sheetImage: UIImage?
     @State private var remarks = ""
-    @State private var signingRole: OfficialApprovalRole?
+    @State private var remarksSaveTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 12) {
-            header
-            Text("Check the full scoresheet, add or edit remarks, then collect official signatures.")
-                .font(.subheadline)
-                .foregroundStyle(ShankioTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
+        ScrollView {
+            VStack(spacing: 12) {
+                header
+                Text("Check the full scoresheet, add or edit remarks, then collect official signatures.")
+                    .font(.subheadline)
+                    .foregroundStyle(ShankioTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
 
-            Group {
-                if let sheetImage {
-                    ScrollView([.horizontal, .vertical]) {
+                Group {
+                    if let sheetImage {
                         Image(uiImage: sheetImage)
                             .resizable()
                             .scaledToFit()
-                            .frame(minWidth: 720)
+                            .frame(maxWidth: .infinity)
                             .padding(8)
+                    } else {
+                        ProgressView("Preparing scoresheet")
+                            .frame(maxWidth: .infinity, minHeight: 240)
                     }
-                } else {
-                    ProgressView("Preparing scoresheet")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal)
+
+                remarksEditor
+                signatureSection
+
+                HStack(spacing: 12) {
+                    Button("Undo last action") {
+                        controller.requestUndo()
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+
+                    Button("Sign off") {
+                        commitRemarks()
+                        controller.completeOfficialSignOff()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ShankioTheme.amber)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .disabled(!canSignOff)
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 8)
             }
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
-            .frame(maxHeight: .infinity)
-
-            remarksEditor
-            signatureRow
-
-            HStack(spacing: 12) {
-                Button("Undo last action") {
-                    controller.requestUndo()
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, minHeight: 52)
-
-                Button("Sign off") {
-                    controller.updateRemarks(remarks)
-                    controller.completeOfficialSignOff()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ShankioTheme.amber)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .disabled(!canSignOff)
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+            .padding(.top, 8)
         }
-        .padding(.top, 8)
+        .dismissKeyboardOnOutsideTap()
         .undoTimingConfirmation(controller)
         .onAppear {
             remarks = ScoresheetRemarks.clamped(controller.config?.remarks ?? "")
@@ -69,16 +70,13 @@ struct OfficialSignOffView: View {
                 remarks = clamped
                 return
             }
-            controller.updateRemarks(clamped)
-            refreshPreview()
+            scheduleRemarksSave(clamped)
+        }
+        .onDisappear {
+            commitRemarks()
         }
         .onChange(of: controller.session?.config.officials) { _, _ in
             refreshPreview()
-        }
-        .sheet(item: $signingRole) { role in
-            OfficialSignatureView(role: role, name: officialName(role)) { data in
-                controller.setOfficialSignature(role, png: data)
-            }
         }
     }
 
@@ -107,7 +105,7 @@ struct OfficialSignOffView: View {
         .padding(.horizontal)
     }
 
-    private var signatureRow: some View {
+    private var signatureSection: some View {
         let roles = controller.config?.officials.namedApprovalOfficials ?? []
         return VStack(alignment: .leading, spacing: 8) {
             Text("Official signatures")
@@ -116,35 +114,50 @@ struct OfficialSignOffView: View {
                 Text("No named officials to sign.")
                     .foregroundStyle(ShankioTheme.textSecondary)
             } else {
-                ForEach(roles) { role in
-                    Button {
-                        signingRole = role
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(role.title)
-                                    .font(.subheadline.weight(.semibold))
-                                Text(officialName(role))
-                                    .font(.footnote)
-                                    .foregroundStyle(ShankioTheme.textSecondary)
-                            }
-                            Spacer()
-                            Text(controller.config?.officials.signaturePNG(for: role) == nil ? "Sign" : "Signed")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(
-                                    controller.config?.officials.signaturePNG(for: role) == nil
-                                        ? ShankioTheme.amber
-                                        : ShankioTheme.success
-                                )
-                        }
-                        .padding(12)
-                        .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                }
+                signatureRow(left: roles.contains(.firstReferee) ? .firstReferee : nil,
+                             right: roles.contains(.secondReferee) ? .secondReferee : nil)
+                signatureRow(left: roles.contains(.scorer) ? .scorer : nil,
+                             right: roles.contains(.assistantScorer) ? .assistantScorer : nil)
             }
         }
         .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private func signatureRow(left: OfficialApprovalRole?, right: OfficialApprovalRole?) -> some View {
+        if left != nil || right != nil {
+            HStack(alignment: .top, spacing: 14) {
+                if let left {
+                    officialSignature(left)
+                } else {
+                    Color.clear.frame(maxWidth: .infinity)
+                }
+                Rectangle()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 1.5)
+                    .padding(.vertical, 2)
+                if let right {
+                    officialSignature(right)
+                } else {
+                    Color.clear.frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func officialSignature(_ role: OfficialApprovalRole) -> some View {
+        FreeformSignatureSection(
+            title: role.title,
+            subtitle: officialName(role),
+            signedPNG: controller.config?.officials.signaturePNG(for: role),
+            onApprove: { data in
+                controller.setOfficialSignature(role, png: data)
+            },
+            onClearApproved: {
+                controller.setOfficialSignature(role, png: nil)
+            }
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var canSignOff: Bool {
@@ -161,73 +174,30 @@ struct OfficialSignOffView: View {
         }
     }
 
+    private func scheduleRemarksSave(_ value: String) {
+        remarksSaveTask?.cancel()
+        remarksSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            controller.updateRemarks(value)
+            refreshPreview()
+        }
+    }
+
+    private func commitRemarks() {
+        remarksSaveTask?.cancel()
+        remarksSaveTask = nil
+        let clamped = ScoresheetRemarks.clamped(remarks)
+        guard controller.config?.remarks != clamped else { return }
+        controller.updateRemarks(clamped)
+        refreshPreview()
+    }
+
     private func refreshPreview() {
         guard let session = controller.session else {
             sheetImage = nil
             return
         }
         sheetImage = PDFExporter.fullScoresheetImage(config: session.config, events: session.events)
-    }
-}
-
-private struct OfficialSignatureView: View {
-    let role: OfficialApprovalRole
-    let name: String
-    var onSign: (Data) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var strokes: [[CGPoint]] = []
-    @State private var padSize: CGSize = CGSize(width: 320, height: 140)
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                Text("\(name) signs as \(role.title.lowercased()).")
-                    .font(.subheadline)
-                    .foregroundStyle(ShankioTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-
-                SignaturePadView(strokes: $strokes)
-                    .frame(height: 180)
-                    .overlay(
-                        GeometryReader { proxy in
-                            Color.clear
-                                .onAppear { padSize = proxy.size }
-                                .onChange(of: proxy.size) { _, size in
-                                    padSize = size
-                                }
-                        }
-                        .allowsHitTesting(false)
-                    )
-                    .padding(.horizontal)
-
-                Spacer()
-            }
-            .padding(.top, 16)
-            .shankioScreen()
-            .navigationTitle(role.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Clear") { strokes = [] }
-                        .disabled(strokes.isEmpty)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .fontWeight(.semibold)
-                        .disabled(strokes.allSatisfy { $0.count < 2 })
-                }
-            }
-        }
-    }
-
-    private func save() {
-        guard let data = SignaturePadView.pngData(strokes: strokes, size: padSize) else { return }
-        onSign(data)
-        dismiss()
     }
 }

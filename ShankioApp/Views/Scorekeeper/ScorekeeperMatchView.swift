@@ -17,9 +17,15 @@ struct ScorekeeperMatchView: View {
                     LineupEntryView(
                         config: session.config,
                         setIndex: session.state.nextSetIndex,
-                        suggestedFirstServer: session.state.suggestedFirstServer
-                    ) { home, away, server in
-                        controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
+                        suggestedFirstServer: session.state.suggestedFirstServer,
+                        suggestedHomeCourtSide: session.state.suggestedHomeCourtSide
+                    ) { home, away, server, homeCourtSide in
+                        controller.startSet(
+                            lineupHome: home,
+                            lineupAway: away,
+                            firstServer: server,
+                            homeCourtSide: homeCourtSide
+                        )
                     }
                 case .setBreak:
                     if session.state.pendingSideChange?.reason == .betweenSets {
@@ -30,20 +36,26 @@ struct ScorekeeperMatchView: View {
                         LineupEntryView(
                             config: session.config,
                             setIndex: session.state.nextSetIndex,
-                            suggestedFirstServer: session.state.suggestedFirstServer
-                        ) { home, away, server in
-                            controller.startSet(lineupHome: home, lineupAway: away, firstServer: server)
+                            suggestedFirstServer: session.state.suggestedFirstServer,
+                            suggestedHomeCourtSide: session.state.suggestedHomeCourtSide
+                        ) { home, away, server, homeCourtSide in
+                            controller.startSet(
+                                lineupHome: home,
+                                lineupAway: away,
+                                firstServer: server,
+                                homeCourtSide: homeCourtSide
+                            )
                         }
                     }
                 case .complete:
-                    if !confirmedFinalScoresheet {
+                    if session.config.officialsSignedOff {
+                        live(session)
+                    } else if !confirmedFinalScoresheet {
                         SetScoresheetConfirmationView(controller: controller) {
                             confirmedFinalScoresheet = true
                         }
-                    } else if !session.config.officialsSignedOff {
-                        OfficialSignOffView(controller: controller)
                     } else {
-                        live(session)
+                        OfficialSignOffView(controller: controller)
                     }
                 case .inPlay:
                     live(session)
@@ -170,7 +182,7 @@ struct ScorekeeperMatchView: View {
         let subsUsed = side == .home ? (set?.subsUsedHome ?? 0) : (set?.subsUsedAway ?? 0)
         return scoreColumn(
             name: team.name,
-            designation: session.config.designation(for: side),
+            designation: session.designation(for: side),
             score: score,
             sets: sets,
             color: team.colorHex,

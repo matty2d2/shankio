@@ -25,7 +25,7 @@ public enum FIVBSanctionColumn: String, Sendable {
 }
 
 public enum FIVBAnchor: String, Sendable {
-    case date, time, teamAName, teamBName, teamADesignation, teamBDesignation
+    case date, time, competitionName, teamAName, teamBName, teamADesignation, teamBDesignation
     case rosterA, rosterB
     case resultsTeamA, resultsTeamB
     case winnerName, winnerSetsLost
@@ -57,11 +57,14 @@ public struct FIVBScoresheetMarks: Equatable, Sendable {
     public var staffB: TeamStaff
     public var officials: MatchOfficials
     public var remarks: String
+    public var competitionName: String
+    public var category: MatchCategory?
     public var results: [FIVBSetResultLine]
     public var totals: FIVBSetResultLine
     public var homeCode: String
     public var awayCode: String
     public var teamASide: TeamSide
+    public var sidesDecided: Bool
 
     public func code(for side: TeamSide) -> String {
         side == .home ? homeCode : awayCode
@@ -91,8 +94,25 @@ public enum FIVBScoresheetMarker {
         return marks(config: log.config, events: log.events)
     }
 
+    public static func competitionLine(config: MatchConfig) -> String {
+        let competition = config.competitionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let home = config.home.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let away = config.away.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchup: String
+        if !home.isEmpty && !away.isEmpty {
+            matchup = "\(home) vs \(away)"
+        } else if !home.isEmpty {
+            matchup = home
+        } else {
+            matchup = away
+        }
+        if competition.isEmpty { return matchup }
+        if matchup.isEmpty { return competition }
+        return "\(competition) \(matchup)"
+    }
+
     public static func marks(config: MatchConfig, events: [MatchEvent]) -> FIVBScoresheetMarks {
-        var builder = MarkerState(config: config)
+        var builder = MarkerState(config: config, teamASide: config.resolvedTeamASide(from: events))
         var prefix: [MatchEvent] = []
         for event in events {
             prefix.append(event)
@@ -105,6 +125,7 @@ public enum FIVBScoresheetMarker {
 
 private struct MarkerState {
     let config: MatchConfig
+    let teamASide: TeamSide
     var marks: [FIVBMark] = []
     var texts: [FIVBAnchoredText] = []
     var results: [FIVBSetResultLine] = []
@@ -113,16 +134,23 @@ private struct MarkerState {
     var matchEnd: Date?
     var totalSetMinutes = 0
 
-    init(config: MatchConfig) {
+    var teamBSide: TeamSide { teamASide.opponent }
+
+    init(config: MatchConfig, teamASide: TeamSide) {
         self.config = config
+        self.teamASide = teamASide
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.dateFormat = "dd/MM/yy"
         texts.append(FIVBAnchoredText(anchor: .date, value: formatter.string(from: config.createdAt), setIndex: nil))
         formatter.dateFormat = "HH:mm"
         texts.append(FIVBAnchoredText(anchor: .time, value: formatter.string(from: config.createdAt), setIndex: nil))
-        let teamA = config.team(config.teamASide)
-        let teamB = config.team(config.teamBSide)
+        let competition = FIVBScoresheetMarker.competitionLine(config: config)
+        if !competition.isEmpty {
+            texts.append(FIVBAnchoredText(anchor: .competitionName, value: competition, setIndex: nil))
+        }
+        let teamA = config.team(teamASide)
+        let teamB = config.team(teamBSide)
         texts.append(FIVBAnchoredText(anchor: .teamAName, value: teamA.scoresheetCode, setIndex: nil))
         texts.append(FIVBAnchoredText(anchor: .teamBName, value: teamB.scoresheetCode, setIndex: nil))
         texts.append(FIVBAnchoredText(anchor: .resultsTeamA, value: teamA.scoresheetCode, setIndex: nil))
@@ -366,8 +394,8 @@ private struct MarkerState {
         case .disqualification: column = .disqualification
         }
         // 3.8.b score at the moment of the sanction, Team A first.
-        let scoreA = set?.score(for: config.teamASide) ?? 0
-        let scoreB = set?.score(for: config.teamBSide) ?? 0
+        let scoreA = set?.score(for: teamASide) ?? 0
+        let scoreB = set?.score(for: teamBSide) ?? 0
         let score = "\(scoreA):\(scoreB)"
         let row = marks.filter {
             if case .sanction = $0 { return true }
@@ -437,14 +465,14 @@ private struct MarkerState {
         results.append(
             FIVBSetResultLine(
                 setIndex: state.index,
-                timeoutsA: state.timeouts[config.teamASide, default: 0],
-                timeoutsB: state.timeouts[config.teamBSide, default: 0],
-                subsA: state.subCount[config.teamASide, default: 0],
-                subsB: state.subCount[config.teamBSide, default: 0],
-                winsA: winner == config.teamASide ? 1 : 0,
-                winsB: winner == config.teamBSide ? 1 : 0,
-                pointsA: config.teamASide == .home ? home : away,
-                pointsB: config.teamBSide == .home ? home : away,
+                timeoutsA: state.timeouts[teamASide, default: 0],
+                timeoutsB: state.timeouts[teamBSide, default: 0],
+                subsA: state.subCount[teamASide, default: 0],
+                subsB: state.subCount[teamBSide, default: 0],
+                winsA: winner == teamASide ? 1 : 0,
+                winsB: winner == teamBSide ? 1 : 0,
+                pointsA: teamASide == .home ? home : away,
+                pointsB: teamBSide == .home ? home : away,
                 durationMinutes: duration
             )
         )
@@ -514,8 +542,8 @@ private struct MarkerState {
             pointsB: results.reduce(0) { $0 + $1.pointsB },
             durationMinutes: totalSetMinutes
         )
-        let teamA = config.team(config.teamASide)
-        let teamB = config.team(config.teamBSide)
+        let teamA = config.team(teamASide)
+        let teamB = config.team(teamBSide)
         return FIVBScoresheetMarks(
             marks: marks,
             texts: texts,
@@ -529,11 +557,17 @@ private struct MarkerState {
             staffB: teamB.staff,
             officials: config.officials,
             remarks: config.remarks,
+            competitionName: FIVBScoresheetMarker.competitionLine(config: config),
+            category: config.category,
             results: results,
             totals: totals,
             homeCode: config.home.scoresheetCode,
             awayCode: config.away.scoresheetCode,
-            teamASide: config.teamASide
+            teamASide: teamASide,
+            sidesDecided: marks.contains { mark in
+                if case .teamOnSide(set: 1, left: _, afterChange: false) = mark { return true }
+                return false
+            }
         )
     }
 

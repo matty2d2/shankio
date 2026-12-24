@@ -5,11 +5,13 @@ struct LineupEntryView: View {
     let config: MatchConfig
     let setIndex: Int
     let suggestedFirstServer: TeamSide
-    var onStart: (RotationLineup, RotationLineup, TeamSide) -> Void
+    let suggestedHomeCourtSide: CourtSide
+    var onStart: (RotationLineup, RotationLineup, TeamSide, CourtSide) -> Void
 
     @State private var homeSlots: [UUID?] = Array(repeating: nil, count: 6)
     @State private var awaySlots: [UUID?] = Array(repeating: nil, count: 6)
     @State private var firstServer: TeamSide = .home
+    @State private var homeCourtSide: CourtSide = .left
     @State private var error: String?
 
     var body: some View {
@@ -22,9 +24,18 @@ struct LineupEntryView: View {
                         .foregroundStyle(ShankioTheme.textSecondary)
                 }
 
+                if choosesStartingSide {
+                    startingSideSection
+                }
+
                 HStack(alignment: .top, spacing: 16) {
-                    lineupColumn(team: config.home, slots: $homeSlots, side: .home)
-                    lineupColumn(team: config.away, slots: $awaySlots, side: .away)
+                    if leftSide == .home {
+                        lineupColumn(team: config.home, slots: $homeSlots, side: .home)
+                        lineupColumn(team: config.away, slots: $awaySlots, side: .away)
+                    } else {
+                        lineupColumn(team: config.away, slots: $awaySlots, side: .away)
+                        lineupColumn(team: config.home, slots: $homeSlots, side: .home)
+                    }
                 }
 
                 if let error {
@@ -41,9 +52,56 @@ struct LineupEntryView: View {
         .shankioScreen()
         .onAppear {
             firstServer = suggestedFirstServer
+            homeCourtSide = suggestedHomeCourtSide
             homeSlots = defaultSlots(config.home)
             awaySlots = defaultSlots(config.away)
         }
+    }
+
+    private var leftSide: TeamSide {
+        homeCourtSide == .left ? .home : .away
+    }
+
+    private var rightSide: TeamSide {
+        leftSide.opponent
+    }
+
+    private var startingSideSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Starting side")
+                .font(.headline)
+            Text("The team on the left is Team A. The team on the right is Team B.")
+                .font(.subheadline)
+                .foregroundStyle(ShankioTheme.textSecondary)
+            HStack(spacing: 12) {
+                startingSideControl(for: .home, name: config.home.name)
+                startingSideControl(for: .away, name: config.away.name)
+            }
+        }
+    }
+
+    private func startingSideControl(for side: TeamSide, name: String) -> some View {
+        let startsOnLeft = (side == .home && homeCourtSide == .left) || (side == .away && homeCourtSide == .right)
+        return Button {
+            homeCourtSide = side == .home ? .left : .right
+        } label: {
+            HStack {
+                Image(systemName: startsOnLeft ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(startsOnLeft ? ShankioTheme.amber : ShankioTheme.textSecondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(name) starts on the left")
+                        .foregroundStyle(.white)
+                    Text(startsOnLeft ? "Team A" : "Team B")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ShankioTheme.amber)
+                }
+                Spacer()
+            }
+            .padding()
+            .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
     }
 
     private func lineupColumn(team: Team, slots: Binding<[UUID?]>, side: TeamSide) -> some View {
@@ -65,6 +123,10 @@ struct LineupEntryView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var choosesStartingSide: Bool {
+        setIndex == 1
     }
 
     private var choosesFirstServer: Bool {
@@ -99,7 +161,7 @@ struct LineupEntryView: View {
             return
         }
         error = nil
-        onStart(home, away, firstServer)
+        onStart(home, away, firstServer, homeCourtSide)
     }
 
     private func lineup(from slots: [UUID?]) -> RotationLineup? {

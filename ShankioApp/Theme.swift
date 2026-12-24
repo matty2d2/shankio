@@ -36,6 +36,117 @@ extension View {
     func shankioScreen() -> some View {
         modifier(ShankioBackground())
     }
+
+    func dismissKeyboardOnOutsideTap() -> some View {
+        background(DismissKeyboardOnOutsideTap())
+    }
+}
+
+enum Keyboard {
+    static func dismiss() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+private struct DismissKeyboardOnOutsideTap: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        context.coordinator.attach(from: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.attach(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private weak var window: UIWindow?
+        private var tap: UITapGestureRecognizer?
+        private var keyboardVisible = false
+        private var observers: [NSObjectProtocol] = []
+
+        override init() {
+            super.init()
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.keyboardVisible = true
+                },
+                center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.keyboardVisible = false
+                }
+            ]
+        }
+
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
+
+        func attach(from view: UIView) {
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let window = view?.window else { return }
+                if self.window === window, self.tap != nil { return }
+                self.detachGesture()
+                let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+                tap.cancelsTouchesInView = false
+                tap.delegate = self
+                window.addGestureRecognizer(tap)
+                self.tap = tap
+                self.window = window
+            }
+        }
+
+        func detach() {
+            detachGesture()
+        }
+
+        private func detachGesture() {
+            if let tap, let window {
+                window.removeGestureRecognizer(tap)
+            }
+            tap = nil
+            window = nil
+        }
+
+        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard keyboardVisible, let window = gesture.view else { return }
+            let point = gesture.location(in: window)
+            if let hit = window.hitTest(point, with: nil), hit.isInsideTextInput {
+                return
+            }
+            DispatchQueue.main.async {
+                Keyboard.dismiss()
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            keyboardVisible
+        }
+    }
+}
+
+private extension UIView {
+    var isInsideTextInput: Bool {
+        var current: UIView? = self
+        while let view = current {
+            if view is UITextField || view is UITextView {
+                return true
+            }
+            current = view.superview
+        }
+        return false
+    }
 }
 
 enum DeviceKind {

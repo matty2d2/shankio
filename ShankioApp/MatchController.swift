@@ -73,9 +73,12 @@ final class MatchController {
             let events = try saved.decodedEvents()
             session = MatchSession(config: config, events: events)
             savedMatch = saved
+            banner = nil
             refreshObservation()
             publishMirror()
         } catch {
+            session = nil
+            savedMatch = nil
             banner = "Could not open saved match."
         }
     }
@@ -83,13 +86,15 @@ final class MatchController {
     func startSet(
         lineupHome: RotationLineup,
         lineupAway: RotationLineup,
-        firstServer: TeamSide
+        firstServer: TeamSide,
+        homeCourtSide: CourtSide? = nil
     ) {
         guard let session else { return }
         lastResult = session.startSet(
             lineupHome: lineupHome,
             lineupAway: lineupAway,
-            firstServer: firstServer
+            firstServer: firstServer,
+            homeCourtSide: homeCourtSide
         )
         handle(lastResult)
     }

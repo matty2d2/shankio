@@ -6,10 +6,40 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.popoverPresentationController?.sourceView = controller.view
+        return controller
     }
 
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {
+        uiViewController.popoverPresentationController?.sourceView = uiViewController.view
+    }
+}
+
+struct DocumentPreviewSheet: View {
+    let document: ExportedDocument
+    var onDone: () -> Void
+    @State private var showShare = false
+
+    var body: some View {
+        NavigationStack {
+            DocumentQuickLook(url: document.url)
+                .ignoresSafeArea()
+                .navigationTitle(document.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done", action: onDone)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Share") { showShare = true }
+                    }
+                }
+        }
+        .sheet(isPresented: $showShare) {
+            ActivityShareSheet(items: [document.url])
+        }
+    }
 }
 
 struct DocumentQuickLook: UIViewControllerRepresentable {

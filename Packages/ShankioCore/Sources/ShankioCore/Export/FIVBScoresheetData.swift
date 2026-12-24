@@ -129,8 +129,8 @@ public enum FIVBScoresheetBuilder {
     public static func build(config: MatchConfig, events: [MatchEvent]) -> FIVBScoresheetData {
         let session = MatchSession(config: config, events: events)
         let state = session.state
-        let teamA = config.teamASide
-        let teamB = config.teamBSide
+        let teamA = config.resolvedTeamASide(from: events)
+        let teamB = teamA.opponent
 
         var sets: [FIVBSetScoresheetData] = []
         for set in state.sets {

@@ -447,6 +447,7 @@ struct RemarksSheet: View {
                 Spacer()
             }
             .padding()
+            .dismissKeyboardOnOutsideTap()
             .shankioScreen()
             .navigationTitle("Remarks")
             .navigationBarTitleDisplayMode(.inline)

@@ -29,10 +29,6 @@ enum FIVBScoresheetRenderer {
         return renderer.pdfData { context in
             drawTemplatePage(page, in: context, bounds: bounds)
             draw(sheet)
-
-            if let instructions = template.page(at: 1) {
-                drawTemplatePage(instructions, in: context, bounds: instructions.bounds(for: .mediaBox))
-            }
         }
     }
 
@@ -101,9 +97,11 @@ enum FIVBScoresheetRenderer {
         if let codeB = sheet.texts.first(where: { $0.anchor == .teamBName })?.value {
             drawTeamCode(codeB, at: FIVBScoresheetLayout.rosterTeamCodePoints(teamA: false), font: small)
         }
-        let designationFont = UIFont.systemFont(ofSize: 9, weight: .semibold)
-        drawText("A", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: true), font: designationFont, align: .center)
-        drawText("B", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: false), font: designationFont, align: .center)
+        if sheet.sidesDecided {
+            let designationFont = UIFont.systemFont(ofSize: 9, weight: .semibold)
+            drawText("A", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: true), font: designationFont, align: .center)
+            drawText("B", at: FIVBScoresheetLayout.rosterDesignationPoint(teamA: false), font: designationFont, align: .center)
+        }
 
         drawRoster(sheet.rosterA, teamA: true, captain: sheet.captainA, font: small)
         drawRoster(sheet.rosterB, teamA: false, captain: sheet.captainB, font: small)
@@ -112,6 +110,7 @@ enum FIVBScoresheetRenderer {
         drawOfficials(sheet, font: small)
         drawRemarks(sheet.remarks, font: small)
         drawApprovalOfficials(sheet.officials, font: small)
+        drawCategory(sheet.category)
 
         for line in sheet.results {
             drawResult(line, total: false)
@@ -459,6 +458,28 @@ enum FIVBScoresheetRenderer {
         var origin = CGPoint(x: point.x, y: point.y - size.height / 2)
         if align == .center { origin.x -= size.width / 2 }
         (text as NSString).draw(at: origin, withAttributes: attributes)
+    }
+
+    private static func drawCategory(_ category: MatchCategory?) {
+        guard let category else { return }
+        if category == .men || category == .mixed {
+            cross(in: FIVBScoresheetLayout.menCategoryPoint)
+        }
+        if category == .women || category == .mixed {
+            cross(in: FIVBScoresheetLayout.womenCategoryPoint)
+        }
+    }
+
+    private static func cross(in point: CGPoint) {
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: point.x - 4.2, y: point.y - 4.2))
+        path.addLine(to: CGPoint(x: point.x + 4.2, y: point.y + 4.2))
+        path.move(to: CGPoint(x: point.x - 4.2, y: point.y + 4.2))
+        path.addLine(to: CGPoint(x: point.x + 4.2, y: point.y - 4.2))
+        UIColor.black.setStroke()
+        path.lineWidth = 1.2
+        path.lineCapStyle = .round
+        path.stroke()
     }
 
     private static func slash(at point: CGPoint) {

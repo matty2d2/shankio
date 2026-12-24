@@ -143,6 +143,22 @@ public enum OfficialApprovalRole: String, Codable, Sendable, CaseIterable, Ident
     }
 }
 
+public enum MatchCategory: String, Codable, Sendable, CaseIterable, Identifiable {
+    case men
+    case women
+    case mixed
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .men: return "Men"
+        case .women: return "Women"
+        case .mixed: return "Mixed"
+        }
+    }
+}
+
 public struct MatchConfig: Codable, Equatable, Sendable {
     public var id: UUID
     public var createdAt: Date
@@ -153,6 +169,8 @@ public struct MatchConfig: Codable, Equatable, Sendable {
     public var officials: MatchOfficials
     public var remarks: String
     public var officialsSignedOff: Bool
+    public var competitionName: String
+    public var category: MatchCategory?
 
     public init(
         id: UUID = UUID(),
@@ -163,7 +181,9 @@ public struct MatchConfig: Codable, Equatable, Sendable {
         homeStartsOn: CourtSide = .left,
         officials: MatchOfficials = MatchOfficials(),
         remarks: String = "",
-        officialsSignedOff: Bool = false
+        officialsSignedOff: Bool = false,
+        competitionName: String = "",
+        category: MatchCategory? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -174,10 +194,13 @@ public struct MatchConfig: Codable, Equatable, Sendable {
         self.officials = officials
         self.remarks = remarks
         self.officialsSignedOff = officialsSignedOff
+        self.competitionName = competitionName
+        self.category = category
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, home, away, preset, homeStartsOn, officials, remarks, officialsSignedOff
+        case competitionName, category
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,11 +214,23 @@ public struct MatchConfig: Codable, Equatable, Sendable {
         officials = try container.decodeIfPresent(MatchOfficials.self, forKey: .officials) ?? MatchOfficials()
         remarks = try container.decodeIfPresent(String.self, forKey: .remarks) ?? ""
         officialsSignedOff = try container.decodeIfPresent(Bool.self, forKey: .officialsSignedOff) ?? false
+        competitionName = try container.decodeIfPresent(String.self, forKey: .competitionName) ?? ""
+        category = try container.decodeIfPresent(MatchCategory.self, forKey: .category)
     }
 
     /// Team A is the team that starts on the left of the first referee.
     public var teamASide: TeamSide {
         homeStartsOn == .left ? .home : .away
+    }
+
+    /// Prefer the first set's starting court side once the lineup has been confirmed.
+    public func resolvedTeamASide(from events: [MatchEvent]) -> TeamSide {
+        for event in events {
+            if case let .setStarted(setIndex, _, _, _, homeCourtSide) = event.payload, setIndex == 1 {
+                return homeCourtSide == .left ? .home : .away
+            }
+        }
+        return teamASide
     }
 
     public var teamBSide: TeamSide {

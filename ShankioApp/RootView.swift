@@ -21,6 +21,7 @@ struct RootView: View {
                         MatchSetupView(controller: controller, isPad: isPad, mode: currentMode, path: $path)
                     case .live:
                         liveDestination
+                            .id(controller.session?.config.id)
                     }
                 }
         }

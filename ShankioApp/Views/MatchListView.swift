@@ -31,6 +31,11 @@ struct MatchListView: View {
                     .font(.headline)
                     .foregroundStyle(ShankioTheme.textSecondary)
 
+                if let banner = controller.banner, controller.session == nil {
+                    Text(banner)
+                        .foregroundStyle(ShankioTheme.danger)
+                }
+
                 if matches.isEmpty {
                     Text("No matches yet. Start one courtside — everything stays on this device.")
                         .foregroundStyle(ShankioTheme.textSecondary)
@@ -41,10 +46,12 @@ struct MatchListView: View {
                     ForEach(matches) { match in
                         SavedMatchRow(
                             match: match,
-                            showsVisibleDelete: DeviceKind.isLaptop,
+                            showsVisibleDelete: isPad || DeviceKind.isLaptop,
                             onOpen: {
                                 controller.load(match)
-                                path.append(MatchRoute.live)
+                                if controller.session != nil {
+                                    path.append(MatchRoute.live)
+                                }
                             },
                             onDelete: { pendingDelete = match }
                         )
@@ -124,44 +131,55 @@ private struct SavedMatchRow: View {
     private let actionWidth: CGFloat = 64
 
     var body: some View {
-        HStack(spacing: 8) {
+        if showsVisibleDelete {
+            HStack(spacing: 8) {
+                openButton
+                deleteButton
+            }
+        } else {
             ZStack(alignment: .trailing) {
-                if !showsVisibleDelete {
-                    Button(action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: actionWidth)
-                            .frame(maxHeight: .infinity)
-                            .background(Color.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(offset < 0 ? 1 : 0)
-                }
-
-                Button(action: onOpen) {
-                    matchSummary
-                }
-                .buttonStyle(.plain)
-                .offset(x: showsVisibleDelete ? 0 : offset)
-                .gesture(swipeGesture, including: showsVisibleDelete ? .none : .all)
+                swipeDeleteButton
+                openButton
+                    .offset(x: offset)
+                    .gesture(swipeGesture)
             }
             .clipped()
-
-            if showsVisibleDelete {
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.red)
-                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Delete \(match.homeName) vs \(match.awayName)")
-            }
         }
+    }
+
+    private var openButton: some View {
+        Button(action: onOpen) {
+            matchSummary
+        }
+        .buttonStyle(.borderless)
+        .contentShape(Rectangle())
+    }
+
+    private var deleteButton: some View {
+        Button(action: onDelete) {
+            Image(systemName: "trash")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color.red)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Delete \(match.homeName) vs \(match.awayName)")
+    }
+
+    private var swipeDeleteButton: some View {
+        Button(action: onDelete) {
+            Image(systemName: "trash")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: actionWidth)
+                .frame(maxHeight: .infinity)
+                .background(Color.red)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+        }
+        .buttonStyle(.borderless)
+        .opacity(offset < 0 ? 1 : 0)
     }
 
     private var matchSummary: some View {
@@ -183,6 +201,8 @@ private struct SavedMatchRow: View {
                 .foregroundStyle(match.isComplete ? ShankioTheme.success : ShankioTheme.amber)
         }
         .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .background(ShankioTheme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 

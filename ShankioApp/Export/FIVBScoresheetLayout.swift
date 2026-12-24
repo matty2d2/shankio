@@ -25,10 +25,15 @@ enum FIVBScoresheetLayout {
     /// Right-hand TEAMS / LIBERO / OFFICIALS / SIGNATURES panel.
     static let approvalCrop = CGRect(x: 918, y: 436, width: 240, height: 388)
 
+    /// Men checkbox 113.78–129.81 × 95.20–111.23; Women checkbox 176.46–192.49 × 94.90–110.93.
+    static let menCategoryPoint = CGPoint(x: 121.80, y: 103.22)
+    static let womenCategoryPoint = CGPoint(x: 184.48, y: 102.92)
+
     static func textPoint(_ anchor: FIVBAnchor, setIndex: Int?) -> CGPoint {
         switch anchor {
         case .date: return CGPoint(x: 486, y: 65)
         case .time: return CGPoint(x: 628, y: 65)
+        case .competitionName: return CGPoint(x: 186, y: 43.7)
         case .teamAName: return CGPoint(x: 520.26, y: 97.40)
         case .teamBName: return CGPoint(x: 628.66, y: 97.40)
         case .teamADesignation: return CGPoint(x: 480, y: 97)
@@ -189,7 +194,6 @@ enum FIVBScoresheetLayout {
     static func servicePoint(set: Int, leftSide: Bool, column: Int, round: Int, afterChange: Bool) -> CGPoint? {
         let maxRound = set == 5 ? 6 : 8
         guard round >= 1, round <= maxRound else { return nil }
-        let roman = romanCenter(set: set, leftSide: leftSide, column: column, afterChange: afterChange)
         let box = round - 1
         let rows = set == 5 ? 3 : 4
         let subCol = box / rows
